@@ -171,3 +171,26 @@ def test_old_suggestion_check_accepts_new_impact_categories(tmp_path):
     finally:
         conn.close()
 
+
+
+def test_old_database_gets_project_owner_and_auth_tables(tmp_path):
+    path = tmp_path / "antigo.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(OLD_DDL)
+    conn.close()
+
+    database = Database(path)
+    database.initialize()
+    database.initialize()  # idempotente
+
+    conn = database.connect()
+    try:
+        columns = {r[1] for r in conn.execute("PRAGMA table_info(projetos)")}
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        indexes = {r[1] for r in conn.execute("PRAGMA index_list(projetos)")}
+        owner = conn.execute("SELECT usuario_id FROM projetos").fetchone()[0]
+    finally:
+        conn.close()
+    assert "usuario_id" in columns and owner is None  # sem dono até a atribuição pelo comando de usuários
+    assert {"usuarios", "sessoes", "codigos_verificacao"} <= tables
+    assert "ix_projetos_usuario" in indexes

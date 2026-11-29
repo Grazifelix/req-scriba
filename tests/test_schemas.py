@@ -27,11 +27,11 @@ from app.services.updates import UpdateService, run_update_analysis, start_analy
 from tests.conftest import ensure_approved_analysis, upload_document
 
 
-def test_all_service_outputs_match_response_models(container, project_id, audio_id, document_id):
+def test_all_service_outputs_match_response_models(container, user, project_id, audio_id, document_id):
     with container.uow() as uow:
         projects, audios, documents = ProjectService(uow, container), AudioService(uow, container), DocumentService(uow, container)
         ProjectOut.model_validate(projects.get(project_id))
-        ProjectList.model_validate(projects.list())
+        ProjectList.model_validate(projects.list(user["id"]))
         AudioOut.model_validate(audios.get(audio_id))
         AudioList.model_validate(audios.list(project_id))
         TranscriptionOut.model_validate(audios.transcription(audio_id))

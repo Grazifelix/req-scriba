@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Response, status
 
-from app.api.deps import get_actor, get_container, get_uow
+from app.api.deps import get_actor, get_container, get_uow, require_project_access
 from app.core.container import Container
 from app.db.unit_of_work import UnitOfWork
 from app.schemas.analyses import (
@@ -16,7 +16,7 @@ from app.services.analysis import AnalysisService
 from app.services.source_analysis import start_source_analysis
 from app.workers import tasks
 
-router = APIRouter(tags=["Análises"], responses=ERROR_RESPONSES)
+router = APIRouter(tags=["Análises"], responses=ERROR_RESPONSES, dependencies=[Depends(require_project_access)])
 
 
 def _service(uow: UnitOfWork = Depends(get_uow)) -> AnalysisService:

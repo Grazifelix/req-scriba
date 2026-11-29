@@ -332,9 +332,9 @@ def test_batch_job_skips_approved_and_existing_unless_replace(container, project
     assert story["versao_atual"] == 2 and story["versoes"][0]["conteudo"]["criterios_aceitacao"]
 
 
-def test_criteria_api_routes(container, stored_story, project_id):
-    with TestClient(create_app(container=container), raise_server_exceptions=False) as client:
-        response = client.post(f"/api/v1/historias/{stored_story}/criterios/gerar", headers={"X-Usuario": "ana"})
+def test_criteria_api_routes(container, stored_story, project_id, auth_headers):
+    with TestClient(create_app(container=container), raise_server_exceptions=False, headers=auth_headers) as client:
+        response = client.post(f"/api/v1/historias/{stored_story}/criterios/gerar")
         assert response.status_code == 200 and len(response.json()["criterios_aceitacao"]) == 2
         criterion = response.json()["criterios_aceitacao"][0]
         assert {"dado", "quando", "entao", "fontes", "origem"} <= set(criterion)

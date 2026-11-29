@@ -170,11 +170,11 @@ def test_new_story_from_approved_need_can_receive_criteria(container, project_id
     assert {c["versao_historia"] for c in result["criterios_aceitacao"]} == {2}
 
 
-def test_criteria_version_api(container, unapproved):
+def test_criteria_version_api(container, unapproved, auth_headers):
     edit(container, unapproved, {"beneficio": "acompanhar as notas"})
     first = criteria(container, unapproved)[0]
     container.llm.handlers["GERACAO_CRITERIOS_ACEITACAO"] = one_new_criterion
-    with TestClient(create_app(container=container), raise_server_exceptions=False) as client:
+    with TestClient(create_app(container=container), raise_server_exceptions=False, headers=auth_headers) as client:
         confirmed = client.post(f"/api/v1/historias/{unapproved}/criterios/{first['criterio_id']}/confirmar")
         assert confirmed.status_code == 200
         assert confirmed.json()["criterios_aceitacao"][0]["situacao"] == "valido"

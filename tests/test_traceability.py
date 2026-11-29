@@ -249,15 +249,15 @@ def test_audit_result_parsing_is_conservative():
     assert parsing.audit_result(None) == "INSUFICIENTE"
 
 
-def test_traceability_api_routes(container, project_id, story_id):
-    with TestClient(create_app(container=container), raise_server_exceptions=False) as client:
+def test_traceability_api_routes(container, project_id, story_id, auth_headers):
+    with TestClient(create_app(container=container), raise_server_exceptions=False, headers=auth_headers) as client:
         assert client.get(f"/api/v1/historias/{story_id}/validacao-estrutural").json()["valida"] is True
         assert client.get(f"/api/v1/projetos/{project_id}/validacao-estrutural").status_code == 200
         audit = client.post(f"/api/v1/historias/{story_id}/auditoria-evidencias")
         assert audit.status_code == 200 and audit.json()["origem"] == "sob_demanda"
         audit_id = audit.json()["auditoria_id"]
         review = client.post(f"/api/v1/auditorias-evidencias/{audit_id}/revisoes",
-                             json={"item": "componente:perfil", "decisao": "contesta"}, headers={"X-Usuario": "ana"})
+                             json={"item": "componente:perfil", "decisao": "contesta"})
         assert review.status_code == 200 and review.json()["revisoes"][0]["responsavel"] == "ana"
         assert client.post(f"/api/v1/auditorias-evidencias/{audit_id}/revisoes",
                            json={"item": "x", "decisao": "talvez"}).status_code == 422

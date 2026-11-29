@@ -14,6 +14,8 @@ NEW_ITEM_TYPES = "'funcionalidade', 'termo', 'fora_de_escopo'"
 
 
 NEW_COLUMNS = (
+    # Bancos anteriores ao login: projetos sem dono até `python -m app.workers.users --atribuir-projetos-sem-dono`
+    ("projetos", "usuario_id", "INTEGER REFERENCES usuarios(id) ON DELETE CASCADE"),
     ("evidencias", "afirmacoes_sustentadas", "TEXT NOT NULL DEFAULT '[]'"),
     ("versoes_historia", "criterio_ids", "TEXT NOT NULL DEFAULT '[]'"),
     ("sugestoes_atualizacao", "versao_base", "INTEGER"),
@@ -45,6 +47,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
         columns = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
         if column not in columns:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+    # Fora do schema.sql: nos bancos antigos a coluna só existe depois do ALTER TABLE acima
+    conn.execute("CREATE INDEX IF NOT EXISTS ix_projetos_usuario ON projetos(usuario_id)")
     # critérios existentes valem para a versão em que entraram
     conn.execute("UPDATE criterios_aceitacao SET validado_na_versao = versao_historia WHERE validado_na_versao IS NULL")
     conn.commit()

@@ -95,6 +95,8 @@ class Settings:
         ]
     )
     log_level: str = field(default_factory=lambda: _env("LOG_LEVEL", "INFO"))
+    # Validade da sessão de login, em horas
+    session_hours: int = field(default_factory=lambda: _env_int("SESSION_HOURS", 168))
 
     @property
     def db_path(self) -> Path:

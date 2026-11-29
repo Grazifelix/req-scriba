@@ -22,6 +22,7 @@ reqscriba/
 │   ├── core/
 │   │   ├── config.py             # Settings (variáveis REQSCRIBA_*)
 │   │   ├── errors.py             # hierarquia AppError → JSON
+│   │   ├── security.py           # hash scrypt de senhas e tokens de sessão
 │   │   ├── container.py          # Container de dependências (DB, LLM, embeddings, vetores, ASR, storage)
 │   │   └── time.py               # utc_now_iso()
 │   ├── db/
@@ -69,10 +70,18 @@ reqscriba/
 Convenção: colunas em português; JSON armazenado como TEXT; datas ISO-8601 UTC; FKs com
 `ON DELETE CASCADE`. DDL completo em `app/db/schema.sql`.
 
+### 3.0 `usuarios`, `sessoes` e `codigos_verificacao`
+- `usuarios`: id, nome (1–100), email (único, minúsculas), senha_hash (scrypt), ativo, email_verificado_em,
+  dois_fatores_ativo, criado_em, atualizado_em.
+- `sessoes`: id, usuario_id, token_hash (SHA-256 do token), criado_em, expira_em, revogada_em.
+- `codigos_verificacao`: id, usuario_id, finalidade (`recuperacao_senha|autenticacao_email`), codigo_hash,
+  tentativas, criado_em, expira_em, usado_em. Preparada para a recuperação de senha e o código por e-mail.
+
 ### 3.1 `projetos`
 | coluna | tipo | obs |
 |---|---|---|
 | id | INTEGER PK | |
+| usuario_id | INTEGER FK `usuarios` | dono; só ele acessa o projeto (os demais recebem 404) |
 | titulo | TEXT NOT NULL | 1–200 caracteres |
 | descricao | TEXT | até 5000 |
 | criado_em / atualizado_em | TEXT | |
@@ -502,6 +511,7 @@ Fakes: `FakeLLM` (roteia pelo marcador `### TAREFA:` do prompt), `FakeTranscribe
 | `REQSCRIBA_LLM_STRUCTURED_OUTPUT` | `false` (envia o JSON Schema do prompt ao provedor) |
 | `REQSCRIBA_CORS_ORIGINS` | `http://localhost:3000,http://localhost:5173` |
 | `REQSCRIBA_LOG_LEVEL` | `INFO` |
+| `REQSCRIBA_SESSION_HOURS` | `168` (validade da sessão de login, em horas) |
 
 ## 14. Observabilidade
 

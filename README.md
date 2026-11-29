@@ -69,25 +69,34 @@ No Windows sem `make`:
 
 - Documentação interativa: <http://localhost:8000/docs> (Swagger) e `/redoc`
 - Saúde: `GET http://localhost:8000/api/v1/health`
+- Contas: cadastro em `POST /api/v1/auth/cadastro` ou pelo terminal com
+  `python -m app.workers.users --nome "Ana" --email ana@exemplo.com` (senha pedida sem eco; `make user`).
+  Toda rota, exceto saúde, cadastro e login, exige `Authorization: Bearer <token>`; cada usuário só vê os
+  próprios projetos. Projetos criados antes do login ficam sem dono até o comando rodar com
+  `--atribuir-projetos-sem-dono`.
 
 Exemplo rápido com `curl`:
 
 ```bash
 API=http://localhost:8000/api/v1
-curl -s -X POST $API/projetos -H 'Content-Type: application/json' -d '{"titulo":"Sistema Escolar"}'
-curl -s -X POST $API/projetos/1/audios -F arquivo=@reuniao1.mp3
-curl -s $API/audios/1                                   # acompanhe o status
-curl -s -X POST $API/projetos/1/documentos -F arquivo=@escopo.pdf
+# entre (ou crie a conta em /auth/cadastro com nome, email e senha) e guarde o token
+TOKEN=$(curl -s -X POST $API/auth/login -H 'Content-Type: application/json' \
+     -d '{"email":"ana@exemplo.com","senha":"..."}' | python -c 'import sys,json;print(json.load(sys.stdin)["token"])')
+AUTH="Authorization: Bearer $TOKEN"
+curl -s -X POST $API/projetos -H "$AUTH" -H 'Content-Type: application/json' -d '{"titulo":"Sistema Escolar"}'
+curl -s -X POST $API/projetos/1/audios -H "$AUTH" -F arquivo=@reuniao1.mp3
+curl -s -H "$AUTH" $API/audios/1                                   # acompanhe o status
+curl -s -X POST $API/projetos/1/documentos -H "$AUTH" -F arquivo=@escopo.pdf
 curl -s -X POST $API/projetos/1/analises/gerar -H 'Content-Type: application/json' \
-     -H 'X-Usuario: ana' -d '{"audio_ids":[1],"documento_ids":[1]}'
-curl -s $API/jobs/<job_id>                              # analise_id
+     -H "$AUTH" -d '{"audio_ids":[1],"documento_ids":[1]}'
+curl -s -H "$AUTH" $API/jobs/<job_id>                              # analise_id
 curl -s -X PATCH $API/analises/<analise_id> -H 'Content-Type: application/json' \
-     -H 'X-Usuario: ana' -d '{"revisada":true}'          # revisar os itens e aprovar
+     -H "$AUTH" -d '{"revisada":true}'          # revisar os itens e aprovar
 curl -s -X POST $API/projetos/1/historias/gerar -H 'Content-Type: application/json' \
-     -H 'X-Usuario: ana' -d '{"audio_ids":[1],"documento_ids":[1]}'
-curl -s $API/jobs/<job_id>                              # historias_criadas
-curl -s -X POST $API/historias/1/avaliar                # QUS
-curl -s -X POST $API/historias/1/perguntas/gerar
+     -H "$AUTH" -d '{"audio_ids":[1],"documento_ids":[1]}'
+curl -s -H "$AUTH" $API/jobs/<job_id>                              # historias_criadas
+curl -s -X POST -H "$AUTH" $API/historias/1/avaliar                # QUS
+curl -s -X POST -H "$AUTH" $API/historias/1/perguntas/gerar
 ```
 
 Sem modelo de embeddings? Use `REQSCRIBA_EMBEDDINGS_PROVIDER=hash` (busca semântica de menor qualidade).

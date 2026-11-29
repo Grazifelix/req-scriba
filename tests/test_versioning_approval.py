@@ -150,14 +150,14 @@ def test_list_filters_by_story_and_status(container, project_id, approved_story,
     assert [s["id"] for s in by_story] == [modification["id"]] and [s["id"] for s in cancelled] == [modification["id"]]
 
 
-def test_versioning_and_approval_api(container, project_id, approved_story, pending):  # noqa: F811
+def test_versioning_and_approval_api(container, project_id, approved_story, pending, auth_headers):  # noqa: F811
     modification, need = pending
-    with TestClient(create_app(container=container), raise_server_exceptions=False) as client:
+    with TestClient(create_app(container=container), raise_server_exceptions=False, headers=auth_headers) as client:
         client.patch(f"/api/v1/historias/{approved_story}", json={"beneficio": "acompanhar as notas"})
         stale = client.post(f"/api/v1/sugestoes-atualizacao/{modification['id']}/aprovar")
         assert stale.status_code == 409 and stale.json()["erro"]["detalhes"]["motivo"] == "proposta_desatualizada"
         ok = client.post(f"/api/v1/sugestoes-atualizacao/{modification['id']}/aprovar",
-                         json={"aceitar_desatualizada": True}, headers={"X-Usuario": "ana"})
+                         json={"aceitar_desatualizada": True})
         assert ok.status_code == 200 and ok.json()["versao_aplicada"] == 3
         cancel = client.post(f"/api/v1/sugestoes-atualizacao/{need['id']}/cancelar", json={"motivo": "duplicada"})
         assert cancel.status_code == 200 and cancel.json()["status"] == "cancelada"

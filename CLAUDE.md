@@ -77,7 +77,9 @@ As 20 user stories (US-01 a US-20) estão em `docs/prd.md` e são a fonte de ver
 ## 8. Restrições
 
 - Este repositório é só backend e API: o frontend é um projeto separado, que se conecta via HTTP (ver `docs/ux-guidelines.md`). Não adicione UI aqui.
-- Sem autenticação (o cabeçalho opcional `X-Usuario` identifica o responsável).
+- Autenticação por e-mail e senha com sessão `Bearer` (D50 em `docs/architecture.md`). Toda rota nova de
+  projeto fica num router com `require_project_access` e, se usar um id novo na rota, entra em
+  `RESOURCE_PROJECT_QUERIES` (`app/repositories/projects.py`).
 - Sem banco externo; apenas SQLite + ChromaDB locais em `data/`.
 - Não adicione dependências pesadas. Toda nova dependência precisa de justificativa em `docs/architecture.md`.
 - Não deixe arquivos vazios, `TODO` sem tarefa correspondente ou código incompleto.
@@ -115,6 +117,7 @@ make install        # dependências de runtime + dev
 make install-asr    # faster-whisper (transcrição local)
 make run            # uvicorn com reload em http://localhost:8000
 make test           # pytest
+make user NOME="Ana" EMAIL=ana@exemplo.com  # cria uma conta (senha pedida no terminal)
 make reindex        # reconstrói o índice vetorial (com a API parada) ao trocar o modelo de embeddings
 ollama pull llama4:scout && ollama pull bge-m3
 ```

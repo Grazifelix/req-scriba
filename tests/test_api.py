@@ -15,9 +15,9 @@ ALLOWED_ORIGIN = "http://localhost:5173"
 
 
 @pytest.fixture
-def client(container):
+def client(container, auth_headers):
     container.settings.cors_origins = [ALLOWED_ORIGIN]  # independe de um .env local
-    with TestClient(create_app(container=container), raise_server_exceptions=False) as test_client:
+    with TestClient(create_app(container=container), raise_server_exceptions=False, headers=auth_headers) as test_client:
         yield test_client
 
 
@@ -50,15 +50,15 @@ def test_health_flags_pending_reindex_when_vectors_are_missing(client, container
     assert health["componentes"]["banco_vetorial"]["status"] == "reindexacao_pendente"
 
 
-def test_preflight_allows_configured_origin_and_user_header(client):
+def test_preflight_allows_configured_origin_and_auth_header(client):
     response = client.options(f"{API}/projetos", headers={
         "Origin": ALLOWED_ORIGIN,
         "Access-Control-Request-Method": "POST",
-        "Access-Control-Request-Headers": "x-usuario,content-type",
+        "Access-Control-Request-Headers": "authorization,content-type",
     })
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == ALLOWED_ORIGIN
-    assert "x-usuario" in response.headers["access-control-allow-headers"].lower()
+    assert "authorization" in response.headers["access-control-allow-headers"].lower()
 
 
 def test_unlisted_origin_receives_no_cors_header(client):
@@ -87,7 +87,6 @@ def test_unexpected_error_reaches_browser_with_cors_and_generic_json(client):
 
 
 def test_full_flow(client):
-    headers = {"X-Usuario": "ana"}
     project_id = create_project(client)
 
     # US-01/02: upload → 202 → transcrição em background
@@ -116,18 +115,18 @@ def test_full_flow(client):
 
     # Análise das fontes (job) → revisão e aprovação → geração de histórias
     sources = {"audio_ids": [audio_id], "documento_ids": [document_id]}
-    blocked = client.post(f"{API}/projetos/{project_id}/historias/gerar", json=sources, headers=headers)
+    blocked = client.post(f"{API}/projetos/{project_id}/historias/gerar", json=sources)
     assert_error(blocked, 422, "validacao")  # sem análise aprovada
-    analysis_job = client.post(f"{API}/projetos/{project_id}/analises/gerar", json=sources, headers=headers)
+    analysis_job = client.post(f"{API}/projetos/{project_id}/analises/gerar", json=sources)
     assert analysis_job.status_code == 202 and analysis_job.json()["tipo"] == "analise_fontes"
     analysis_job = client.get(f"{API}/jobs/{analysis_job.json()['id']}").json()
     assert analysis_job["status"] == "concluido", analysis_job
     analysis_id = analysis_job["resultado"]["analise_id"]
-    assert client.patch(f"{API}/analises/{analysis_id}", json={"revisada": True}, headers=headers).json()["revisada"]
+    assert client.patch(f"{API}/analises/{analysis_id}", json={"revisada": True}).json()["revisada"]
 
     # US-05: geração (job)
     job = client.post(f"{API}/projetos/{project_id}/historias/gerar",
-                      json={"audio_ids": [audio_id], "documento_ids": [document_id]}, headers=headers)
+                      json={"audio_ids": [audio_id], "documento_ids": [document_id]})
     assert job.status_code == 202
     job = client.get(f"{API}/jobs/{job.json()['id']}").json()
     assert job["status"] == "concluido" and job["resultado"]["total"] == 2
@@ -138,7 +137,7 @@ def test_full_flow(client):
 
     # US-07: avaliação em lote das histórias recém-geradas (job)
     batch = client.post(f"{API}/projetos/{project_id}/historias/avaliar",
-                        json={"historia_ids": job["resultado"]["historias_criadas"]}, headers=headers)
+                        json={"historia_ids": job["resultado"]["historias_criadas"]})
     assert batch.status_code == 202 and batch.json()["tipo"] == "avaliacao_qualidade"
     batch = client.get(f"{API}/jobs/{batch.json()['id']}").json()
     assert batch["status"] == "concluido" and batch["resultado"]["total"] == 2
@@ -147,7 +146,7 @@ def test_full_flow(client):
     # US-07/08/09
     evaluation = client.post(f"{API}/historias/{story_id}/avaliar")
     assert evaluation.status_code == 200 and evaluation.json()["qualidade_geral"]["total_criterios"] == 13
-    edited = client.patch(f"{API}/historias/{story_id}", json={"titulo": "Boletim bimestral"}, headers=headers)
+    edited = client.patch(f"{API}/historias/{story_id}", json={"titulo": "Boletim bimestral"})
     assert edited.json()["versao_atual"] == 2 and edited.json()["versoes"][1]["responsavel"] == "ana"
     client.post(f"{API}/historias/{story_id}/avaliar")
     assert client.get(f"{API}/historias/{story_id}/avaliacoes/comparacao").status_code == 200
@@ -178,7 +177,7 @@ def test_full_flow(client):
     detail = client.get(f"{API}/sugestoes-atualizacao/{suggestion_id}").json()
     assert detail["comparacao"]["campos_alterados"]
     approved = client.post(f"{API}/sugestoes-atualizacao/{suggestion_id}/aprovar",
-                           json={"conteudo_proposto": {"beneficio": "acompanhar o bimestre"}}, headers=headers)
+                           json={"conteudo_proposto": {"beneficio": "acompanhar o bimestre"}})
     assert approved.json()["status"] == "aprovada" and approved.json()["versao_aplicada"] == 3
     assert_error(client.post(f"{API}/sugestoes-atualizacao/{suggestion_id}/rejeitar"), 409, "conflito")
 
@@ -262,8 +261,8 @@ def test_analysis_crud(client):
     edited = client.patch(f"{base}/itens/{item_id}", json={"texto": "matricular alunos"}).json()
     assert edited["texto"] == "matricular alunos" and edited["editado"] is True
 
-    reviewed = client.patch(base, json={"revisada": True}, headers={"X-Usuario": "bia"}).json()
-    assert reviewed["revisada"] is True and reviewed["revisada_por"] == "bia"
+    reviewed = client.patch(base, json={"revisada": True}).json()
+    assert reviewed["revisada"] is True and reviewed["revisada_por"] == "ana"  # nome do usuário logado
     assert reviewed["totais"]["funcionalidade"] == 1
     assert client.get(f"{API}/projetos/{project_id}/analises").json()["total"] == 1
 

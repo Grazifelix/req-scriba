@@ -1,7 +1,46 @@
 -- Schema do ReqScriba (SQLite). Idempotente: aplicado a cada inicialização.
 
+-- Contas de acesso. O e-mail é gravado em minúsculas; a senha só como hash scrypt (app/core/security.py).
+-- email_verificado_em e dois_fatores_ativo preparam a verificação de e-mail e o código de autenticação por e-mail.
+CREATE TABLE IF NOT EXISTS usuarios (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    nome TEXT NOT NULL,
+    email TEXT NOT NULL UNIQUE,
+    senha_hash TEXT NOT NULL,
+    ativo INTEGER NOT NULL DEFAULT 1,
+    email_verificado_em TEXT,
+    dois_fatores_ativo INTEGER NOT NULL DEFAULT 0,
+    criado_em TEXT NOT NULL,
+    atualizado_em TEXT NOT NULL
+);
+
+-- Sessões de login: só o SHA-256 do token é gravado.
+CREATE TABLE IF NOT EXISTS sessoes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    criado_em TEXT NOT NULL,
+    expira_em TEXT NOT NULL,
+    revogada_em TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_sessoes_usuario ON sessoes(usuario_id);
+
+-- Códigos de uso único enviados por e-mail (recuperação de senha e autenticação por código). Só o hash é gravado.
+CREATE TABLE IF NOT EXISTS codigos_verificacao (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    finalidade TEXT NOT NULL CHECK (finalidade IN ('recuperacao_senha', 'autenticacao_email')),
+    codigo_hash TEXT NOT NULL,
+    tentativas INTEGER NOT NULL DEFAULT 0,
+    criado_em TEXT NOT NULL,
+    expira_em TEXT NOT NULL,
+    usado_em TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_codigos_usuario ON codigos_verificacao(usuario_id, finalidade);
+
 CREATE TABLE IF NOT EXISTS projetos (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    usuario_id INTEGER REFERENCES usuarios(id) ON DELETE CASCADE,
     titulo TEXT NOT NULL,
     descricao TEXT,
     criado_em TEXT NOT NULL,
