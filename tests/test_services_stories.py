@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.core.errors import BusinessValidationError, NotFoundError
+from app.core.errors import BusinessValidationError, ExternalServiceError, NotFoundError
 from app.domain.enums import StoryStatus
 from app.services.generation import run_generation, start_generation
 from app.services.projects import ProjectService
@@ -37,7 +37,8 @@ def test_generation_creates_standardized_candidates_for_review(container, projec
     # US-05 CA03: ausência indicada sem suposição
     assert second["status"] == "falta_informacao"
     assert "[A DEFINIR: perfil]" in second["historia"] and "[A DEFINIR: benefício]" in second["historia"]
-    assert {e["elemento"] for e in second["informacoes_ausentes"]} == {"perfil", "beneficio"}
+    # sem evidência válida (F2/F99 não existem), a etapa de critérios registra a lacuna em vez de inventar
+    assert {e["elemento"] for e in second["informacoes_ausentes"]} == {"perfil", "beneficio", "criterios_aceitacao"}
 
 
 def test_generation_links_evidence_with_time_reference(container, project_id, audio_id):
@@ -54,7 +55,7 @@ def test_invalid_label_creates_no_evidence_and_is_flagged(container, project_id,
     def only_invalid(prompt):
         return {"historias": [{"funcionalidade": "gerar relatórios", "perfil": "diretor", "beneficio": "decidir",
                                "fontes": ["F42"]}]}
-    container.llm.handlers["EXTRACAO_HISTORIAS"] = only_invalid
+    container.llm.handlers["GERACAO_US_QUS"] = only_invalid
     job = generate(container, project_id, document_ids=[document_id])
     story = detail(container, job["resultado"]["historias_criadas"][0])
     assert not story["possui_suporte_documental"]  # US-16 CA03
@@ -68,13 +69,13 @@ def test_multiple_sources_and_document_location(container, project_id, audio_id,
         labels = re.findall(r"^\[(F\d+)\]", prompt, flags=re.M)
         return {"historias": [{"funcionalidade": "emitir o boletim em PDF", "perfil": "coordenador",
                                "beneficio": "acompanhar notas", "fontes": labels}]}
-    container.llm.handlers["EXTRACAO_HISTORIAS"] = cite_all
+    container.llm.handlers["GERACAO_US_QUS"] = cite_all
     job = generate(container, project_id, [audio_id], [document_id])
     story = detail(container, job["resultado"]["historias_criadas"][0])
     assert story["fontes_audio"] and story["fontes_documentos"]  # US-16 CA02
     doc_evidence = story["fontes_documentos"][0]
     assert doc_evidence["documento_id"] == document_id and doc_evidence["inicio_caractere"] is not None  # US-17 CA03
-    rag_prompt = container.llm.prompts_for("EXTRACAO_HISTORIAS")[0]
+    rag_prompt = container.llm.prompts_for("GERACAO_US_QUS")[0]
     assert "documento escopo.txt" in rag_prompt  # documentos recuperados por RAG junto à transcrição
 
 
@@ -116,7 +117,8 @@ def test_review_edit_approve_reject_and_backlog(container, project_id, audio_id)
     with container.uow() as uow:
         service = StoryService(uow)
         edited = service.update(second_id, {"perfil": "secretária", "beneficio": "manter o cadastro"}, "ana")
-    assert edited["status"] == "em_revisao" and edited["informacoes_ausentes"] == []  # US-06 CA01
+    assert edited["status"] == "em_revisao"  # US-06 CA01
+    assert [e["elemento"] for e in edited["informacoes_ausentes"]] == ["criterios_aceitacao"]
     assert edited["versao_atual"] == 2
     with container.uow() as uow:
         approved = StoryService(uow).set_status(first_id, StoryStatus.APPROVED)
@@ -141,6 +143,73 @@ def test_update_with_story_text_and_no_change_keeps_version(container, project_i
             service.update(story["id"], {"historia": "texto livre"}, "ana")
     assert updated["perfil"] == "professor" and updated["versao_atual"] == 2
     assert unchanged["versao_atual"] == 2  # nada mudou → nenhuma versão nova
+
+
+def test_apply_rewrite_splits_story_and_copies_evidence(container, project_id, audio_id):
+    job = generate(container, project_id, [audio_id])
+    story_id = job["resultado"]["historias_criadas"][0]
+    rewrite = ("H1: Como coordenador pedagógico, quero emitir o boletim da turma, para acompanhar o desempenho; "
+               "H2: Como coordenador pedagógico, quero exportar o boletim em PDF, para enviar aos pais")
+    with container.uow() as uow:
+        result = StoryService(uow, container).apply_rewrite(story_id, rewrite, "ana")
+    original, [created] = result["historia"], result["historias_criadas"]
+    # critérios próprios de cada parte, escritos pelo LLM com as evidências da original
+    assert [c["id"] for c in created["criterios_aceitacao"]] == ["CA01", "CA02", "CA03"]
+    assert "exportar o boletim em PDF" in created["criterios_aceitacao"][0]["criterio"]
+    assert "emitir o boletim da turma" in original["criterios_aceitacao"][0]["criterio"]
+    [prompt] = container.llm.prompts_for("CRITERIOS_DIVISAO")
+    assert "boletim" in prompt.split("EVIDÊNCIAS:")[1]
+    assert original["versao_atual"] == 2 and original["funcionalidade"] == "emitir o boletim da turma"
+    assert original["beneficio"] == "acompanhar o desempenho"
+    assert created["funcionalidade"] == "exportar o boletim em PDF" and created["versao_atual"] == 1
+    assert created["origem"] == "manual" and created["status"] == "em_revisao"
+    assert created["codigo"] == "US-003"
+    assert [e["trecho"] for e in created["fontes_audio"]] == [e["trecho"] for e in original["fontes_audio"]]
+    assert created["fontes_audio"][0]["origem"] == original["fontes_audio"][0]["origem"]
+
+
+def test_apply_rewrite_without_criteria_keeps_original_and_flags_new_story(container, project_id):
+    container.llm.handlers["CRITERIOS_DIVISAO"] = lambda prompt: {"historias": []}
+    with container.uow() as uow:
+        story = StoryService(uow).create_manual(project_id, {
+            "funcionalidade": "lançar notas", "criterios_aceitacao": [{"criterio": "Dado x, quando y, então z."}],
+        }, "ana")
+    rewrite = "H1: Como professor, quero lançar notas, para avaliar; H2: Como professor, quero corrigir notas, para ajustar"
+    with container.uow() as uow:
+        result = StoryService(uow, container).apply_rewrite(story["id"], rewrite, "ana")
+    [created] = result["historias_criadas"]
+    assert result["historia"]["criterios_aceitacao"][0]["criterio"] == "Dado x, quando y, então z."
+    assert created["criterios_aceitacao"] == []
+    assert "criterios_aceitacao" in {e["elemento"] for e in created["informacoes_ausentes"]}
+
+
+def test_apply_rewrite_llm_failure_saves_nothing(container, project_id):
+    with container.uow() as uow:
+        story = StoryService(uow).create_manual(project_id, {"funcionalidade": "lançar notas"}, "ana")
+    container.llm.fail = True
+    rewrite = "H1: Como professor, quero lançar notas, para avaliar; H2: Como professor, quero corrigir notas, para ajustar"
+    with pytest.raises(ExternalServiceError):
+        with container.uow() as uow:
+            StoryService(uow, container).apply_rewrite(story["id"], rewrite, "ana")
+    with container.uow() as uow:
+        assert len(uow.stories.list_by_project(project_id)) == 1
+        assert StoryService(uow).detail(story["id"])["versao_atual"] == 1
+
+
+def test_apply_rewrite_with_single_story_and_invalid_part(container, project_id):
+    with container.uow() as uow:
+        story = StoryService(uow).create_manual(project_id, {"funcionalidade": "lançar notas"}, "ana")
+    with container.uow() as uow:
+        result = StoryService(uow).apply_rewrite(
+            story["id"], "Como professor, quero lançar notas, para informar os alunos.", "ana"
+        )
+    assert result["historias_criadas"] == [] and result["historia"]["versao_atual"] == 2
+    with pytest.raises(BusinessValidationError, match="padrão"):
+        with container.uow() as uow:
+            StoryService(uow, container).apply_rewrite(story["id"], "H1: Como a, quero b, para c; H2: texto livre", "ana")
+    with container.uow() as uow:
+        assert len(uow.stories.list_by_project(project_id)) == 1  # nada criado nem alterado
+        assert StoryService(uow).detail(story["id"])["versao_atual"] == 2
 
 
 def test_versions_record_author_date_and_ai_origin(container, project_id, audio_id):
@@ -168,7 +237,7 @@ def test_traceability_navigation(container, project_id, audio_id, document_id):
     def cite_two(prompt):
         return {"historias": [{"funcionalidade": "emitir boletim", "perfil": "coordenador", "beneficio": "acompanhar",
                                "fontes": ["F1", "F2"]}]}
-    container.llm.handlers["EXTRACAO_HISTORIAS"] = cite_two
+    container.llm.handlers["GERACAO_US_QUS"] = cite_two
     job = generate(container, project_id, [audio_id], [document_id])
     story_id = job["resultado"]["historias_criadas"][0]
     with container.uow() as uow:

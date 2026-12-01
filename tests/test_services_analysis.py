@@ -56,6 +56,7 @@ def analysis_response(prompt):
         "requisitos_negocio": [{"id": "RN1", "descricao": "acompanhar o desempenho dos alunos", "fontes": ["F1"]}],
         "funcionalidades": [{"id": "FN1", "usuario": "coordenador pedagógico", "descricao": "emitir o boletim",
                              "requisitos_negocio": ["RN1"], "fontes": ["F1", "FN2"]}],
+        "termos": [{"termo": "boletim", "significado": "relatório bimestral de notas", "fontes": ["F1"]}],
         "fora_de_escopo": [{"descricao": "aprovar o cronograma", "motivo": "tarefa do projeto", "fontes": ["F9"]}],
     }}
 
@@ -81,7 +82,7 @@ def test_analysis_job_saves_traceable_analysis_without_stories(container, projec
     job = analyze(container, project_id, [audio_id], [document_id])
     result = job["resultado"]
     assert job["status"] == "concluido" and result["modo"] == "chamada_unica" and result["analise_anterior_id"] is None
-    assert not container.llm.prompts_for("EXTRACAO_HISTORIAS")  # análise independente da geração
+    assert not container.llm.prompts_for("GERACAO_US_QUS")  # análise independente da geração
     [prompt] = container.llm.prompts_for("ANALISE_FONTES")
     assert "TODAS as fontes" in prompt and "NÃO escreva histórias" in prompt
     assert prompt.index("</fontes>") < prompt.index("### TAREFA") < prompt.index("ETAPA 1: Entender as fontes")
@@ -92,7 +93,10 @@ def test_analysis_job_saves_traceable_analysis_without_stories(container, projec
     assert analysis["revisada"] is False and analysis["job_id"] == job["id"]
     assert {f["nome_arquivo"] for f in analysis["fontes"]} == {"reuniao.wav", "escopo.txt"}
     assert analysis["totais"] == {"participante": 1, "usuario": 1, "requisito_negocio": 1,
-                                  "funcionalidade": 1, "fora_de_escopo": 1}
+                                  "funcionalidade": 1, "termo": 1, "fora_de_escopo": 1}
+    [term] = items_of(analysis, "termo")
+    assert term["texto"] == "boletim" and term["complemento"] == "relatório bimestral de notas"
+    assert term["tipo_rotulo"] == "Termo do domínio" and term["codigo"] is None
     [functionality] = items_of(analysis, "funcionalidade")
     assert functionality["codigo"] == "FN1" and functionality["referencias"] == ["RN1"]
     assert functionality["complemento"] == "coordenador pedagógico" and functionality["historia_ids"] == []
@@ -255,21 +259,24 @@ def test_generation_requires_approved_analysis(container, project_id, audio_id):
 
 def test_generation_uses_approved_analysis_and_links_stories(container, project_id, audio_id, document_id):
     container.llm.handlers["ANALISE_FONTES"] = analysis_response
-    container.llm.handlers["EXTRACAO_HISTORIAS"] = stories_response
+    container.llm.handlers["GERACAO_US_QUS"] = stories_response
     analysis_id = analyze(container, project_id, [audio_id], [document_id])["resultado"]["analise_id"]
     approve(container, analysis_id)
     result = generate(container, project_id, [audio_id], [document_id])["resultado"]
     assert result["analise_id"] == analysis_id and result["modo"] == "chamada_unica"
     assert not container.llm.prompts_for("CONTEXTO_REUNIAO") and not container.llm.prompts_for("CONSOLIDACAO_HISTORIAS")
 
-    [prompt] = container.llm.prompts_for("EXTRACAO_HISTORIAS")
+    [prompt] = container.llm.prompts_for("GERACAO_US_QUS")
     assert prompt.index("</fontes>") < prompt.index("ANALISE DO PROJETO:") < prompt.index("### TAREFA")
-    assert "ETAPA 1: Escrever as histórias" in prompt and "Entender as fontes" not in prompt
+    assert "ETAPA 2: Escrever as histórias" in prompt and "Entender as fontes" not in prompt
     assert '"analise"' not in prompt  # o formato de resposta não pede a análise
     project = prompt.split("ANALISE DO PROJETO:")[1].split("### TAREFA")[0]
     assert "Sistema: Sistema escolar de boletins" in project
     assert "- coordenador pedagógico — acompanha o desempenho" in project
-    assert "- FN1: (coordenador pedagógico) emitir o boletim" in project
+    # sem código RN no prompt de histórias: o benefício vem como texto junto da FN
+    assert "- FN1: (coordenador pedagógico) emitir o boletim — benefício: acompanhar o desempenho dos alunos" in project
+    assert "RN1" not in project and "- acompanhar o desempenho dos alunos" in project
+    assert "Termos do domínio (use estes significados; não os redefina):\n- boletim — relatório bimestral de notas" in project
     assert "Fora de escopo (não gere histórias para estes itens):\n- aprovar o cronograma — tarefa do projeto" in project
 
     first, second = (detail(container, i) for i in result["historias_criadas"])

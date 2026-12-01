@@ -5,13 +5,14 @@ import pytest
 import requests
 
 from app.core.config import Settings
-from app.core.container import build_embedder, build_llm, embedding_fingerprint
+from app.core.container import build_embedder, build_llm, build_transcriber, embedding_fingerprint
 from app.core.errors import BusinessValidationError, ExternalServiceError
 from app.integrations.embeddings import HashEmbedder
-from app.integrations.extractors import extract_pages
+from app.integrations.extractors import extract_pages, normalize_whitespace
 from app.integrations.ollama import OllamaClient
 from app.integrations.openai_compatible import OpenAICompatibleClient
 from app.integrations.storage import AUDIO_EXTENSIONS, DOCUMENT_EXTENSIONS, FileStorage, sanitize_filename
+from app.integrations.transcriber import FasterWhisperTranscriber, RemoteTranscriber, TranscriptionCancelled
 from app.integrations.vector_store import InMemoryVectorStore, build_where, collection_name
 
 
@@ -32,8 +33,9 @@ class FakeSession:
         self.responses = list(responses)
         self.posts = []
 
-    def post(self, url, json, timeout):
+    def post(self, url, timeout, json=None, **kwargs):
         self.posts.append((url, json))
+        self.post_kwargs = kwargs
         item = self.responses.pop(0)
         if isinstance(item, Exception):
             raise item
@@ -55,6 +57,19 @@ def test_generate_json_success_uses_json_format():
     assert url.endswith("/api/chat") and payload["format"] == "json" and payload["stream"] is False
     assert payload["model"] == "qwen3.5:4b" and payload["options"]["num_ctx"] == 8192
     assert payload["think"] is False
+
+
+def test_generate_json_logs_token_usage(caplog):
+    c = client([FakeResponse({
+        "message": {"content": '{"ok": true}'}, "load_duration": 2_000_000_000,
+        "prompt_eval_count": 1000, "prompt_eval_duration": 4_000_000_000,
+        "eval_count": 300, "eval_duration": 10_000_000_000,
+    })])
+    with caplog.at_level("INFO", logger="app.integrations.ollama"):
+        c.generate_json("sys", "prompt")
+    assert "carga 2.0s" in caplog.text
+    assert "entrada 1000 tokens em 4.0s (250.0 tok/s)" in caplog.text
+    assert "saída 300 tokens em 10.0s (30.0 tok/s)" in caplog.text
 
 
 def test_generate_json_retries_once_on_invalid_json():
@@ -171,6 +186,7 @@ def settings_for(**values):
     defaults = {
         "llm_provider": "ollama", "llm_base_url": "", "llm_api_key": "", "embeddings_provider": "ollama",
         "embeddings_base_url": "", "embeddings_api_key": "", "ollama_url": "http://localhost:11434",
+        "transcription_provider": "faster_whisper", "transcription_base_url": "", "transcription_api_key": "",
     }
     return Settings(**{**defaults, **values})
 
@@ -225,6 +241,106 @@ def test_remote_provider_logs_warning_and_local_does_not(caplog):
 
 def test_settings_repr_hides_api_keys():
     assert API_KEY not in repr(settings_for(llm_api_key=API_KEY, embeddings_api_key=API_KEY))
+
+
+# -- Transcrição remota -----------------------------------------------------
+def remote_transcriber(responses, api_key="", language="pt"):
+    session = FakeSession(responses)
+    session.headers = {}
+    return RemoteTranscriber("http://localhost:9001/v1/", "large-v3", language, api_key=api_key, session=session)
+
+
+def audio_file(tmp_path: Path) -> Path:
+    path = tmp_path / "reuniao.mp3"
+    path.write_bytes(b"audio")
+    return path
+
+
+VERBOSE = {
+    "language": "pt", "duration": 12.5,
+    "segments": [{"start": 0, "end": 4.2, "text": " Olá "}, {"start": 4.2, "end": 5, "text": "  "},
+                 {"start": 5, "end": 12.5, "text": "Precisamos de relatórios."}],
+}
+
+
+def test_remote_transcriber_sends_multipart_and_parses_segments(tmp_path: Path):
+    t = remote_transcriber([FakeResponse(VERBOSE)])
+    result = t.transcribe(audio_file(tmp_path))
+    url, payload = t.session.posts[0]
+    assert url == "http://localhost:9001/v1/audio/transcriptions" and payload is None
+    fields = t.session.post_kwargs["data"]
+    assert fields["model"] == "large-v3" and fields["language"] == "pt" and fields["response_format"] == "verbose_json"
+    assert t.session.post_kwargs["files"]["file"][0] == "reuniao.mp3"
+    assert [s.text for s in result.segments] == ["Olá", "Precisamos de relatórios."]
+    assert result.duration_seconds == 12.5 and result.language == "pt" and result.segments[1].end == 12.5
+    assert "Authorization" not in t.session.headers
+
+
+def test_remote_transcriber_omits_language_when_unset_and_sends_bearer(tmp_path: Path):
+    t = remote_transcriber([FakeResponse(VERBOSE)], api_key=API_KEY, language=None)
+    t.transcribe(audio_file(tmp_path))
+    assert "language" not in t.session.post_kwargs["data"]
+    assert t.session.headers["Authorization"] == f"Bearer {API_KEY}"
+
+
+@pytest.mark.parametrize("failure, message", [
+    (requests.Timeout(), "Tempo esgotado"),
+    (requests.ConnectionError(), "Não foi possível conectar"),
+    (FakeResponse({}, status=500, text=f"boom {API_KEY}"), "HTTP 500"),
+    (FakeResponse({"text": "sem segmentos"}), "Resposta de transcrição inválida"),
+    (FakeResponse({"segments": [{"text": "sem tempos"}]}), "Resposta de transcrição inválida"),
+])
+def test_remote_transcriber_failures_become_external_errors(tmp_path: Path, failure, message):
+    with pytest.raises(ExternalServiceError, match=message) as exc:
+        remote_transcriber([failure], api_key=API_KEY).transcribe(audio_file(tmp_path))
+    assert API_KEY not in str(exc.value.to_dict())
+
+
+def test_remote_transcriber_checks_cancellation_before_and_after_the_call(tmp_path: Path):
+    t = remote_transcriber([])
+    with pytest.raises(TranscriptionCancelled):
+        t.transcribe(audio_file(tmp_path), should_cancel=lambda: True)
+    assert t.session.posts == []  # nada foi enviado
+    calls = iter([False, True])
+    t = remote_transcriber([FakeResponse(VERBOSE)])
+    with pytest.raises(TranscriptionCancelled):
+        t.transcribe(audio_file(tmp_path), should_cancel=lambda: next(calls))
+
+
+def test_remote_transcriber_health_reports_model_and_unavailability():
+    models = {"data": [{"id": "large-v3"}]}
+    health = remote_transcriber([FakeResponse(models)]).health()
+    assert health["status"] == "ok" and health["modelo"] == "large-v3"
+    assert remote_transcriber([FakeResponse({"data": [{"id": "small"}]})]).health()["status"] == "modelos_ausentes"
+    assert remote_transcriber([FakeResponse({}, status=502)]).health()["status"] == "indisponivel"
+
+
+def test_transcriber_provider_selection(caplog):
+    assert isinstance(build_transcriber(settings_for()), FasterWhisperTranscriber)
+    with caplog.at_level("WARNING"):
+        local = build_transcriber(settings_for(
+            transcription_provider="openai_compatible", transcription_base_url="http://localhost:9001/v1",
+            whisper_model="large-v3",
+        ))
+        assert "fora desta máquina" not in caplog.text
+        build_transcriber(settings_for(
+            transcription_provider="openai_compatible", transcription_base_url="https://asr.example/v1",
+        ))
+    assert isinstance(local, RemoteTranscriber) and local.model == "large-v3"
+    assert "asr.example" in caplog.text
+
+
+@pytest.mark.parametrize("values", [
+    {"transcription_provider": "whisper"},
+    {"transcription_provider": "openai_compatible"},
+])
+def test_invalid_transcription_configuration_fails_with_clear_message(values):
+    with pytest.raises(ValueError, match="REQSCRIBA_TRANSCRIPTION_"):
+        build_transcriber(settings_for(**values))
+
+
+def test_settings_repr_hides_transcription_api_key():
+    assert API_KEY not in repr(settings_for(transcription_api_key=API_KEY))
 
 
 def test_embedding_fingerprint_separates_models():
@@ -297,6 +413,11 @@ def test_extract_pdf_without_text_is_rejected(tmp_path: Path):
         extract_pages(path)
 
 
+def test_normalize_whitespace_removes_layout_padding():
+    raw = "  Título    do   documento  \n\n\n\n\nLinha  com   espaços\t\n   \nFim  "
+    assert normalize_whitespace(raw) == "Título do documento\n\nLinha com espaços\n\nFim"
+
+
 def test_extract_corrupted_docx(tmp_path: Path):
     path = tmp_path / "x.docx"
     path.write_bytes(b"PK\x03\x04 corrompido")
@@ -346,3 +467,31 @@ def test_chroma_keeps_embedding_models_in_separate_collections(tmp_path: Path):
     assert second.health()["vetores"] == 0
     second.upsert(["trecho-1"], ["boletim"], [[1.0, 0.0, 0.0]], [{"projeto_id": 1}])  # outra dimensão
     assert first.health()["vetores"] == 1 and second.health()["vetores"] == 1
+
+
+# -- Saída estruturada (JSON Schema) ----------------------------------------
+SCHEMA = {"title": "GERACAO_US_QUS", "type": "object", "properties": {"historias": {"type": "array"}}}
+
+
+def test_ollama_sends_schema_only_when_structured_output_is_enabled():
+    c = client([FakeResponse({"message": {"content": "{}"}}), FakeResponse({"message": {"content": "{}"}})])
+    c.generate_json("sys", "prompt", schema=SCHEMA)
+    assert c.session.posts[0][1]["format"] == "json"
+    c.structured_output = True
+    c.generate_json("sys", "prompt", schema=SCHEMA)
+    assert c.session.posts[1][1]["format"] == SCHEMA
+
+
+def test_compatible_sends_json_schema_response_format_when_enabled():
+    c = compatible_client([chat_response("{}"), chat_response("{}")])
+    c.generate_json("sys", "prompt", schema=SCHEMA)
+    assert c.session.posts[0][1]["response_format"] == {"type": "json_object"}
+    c.structured_output = True
+    c.generate_json("sys", "prompt", schema=SCHEMA)
+    assert c.session.posts[1][1]["response_format"] == {
+        "type": "json_schema", "json_schema": {"name": "geracao_us_qus", "schema": SCHEMA}}
+
+
+def test_build_llm_passes_structured_output_setting(tmp_path):
+    settings = Settings(data_dir=tmp_path, llm_structured_output=True)
+    assert build_llm(settings).structured_output is True

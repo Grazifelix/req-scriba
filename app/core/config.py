@@ -43,10 +43,14 @@ class Settings:
     llm_provider: str = field(default_factory=lambda: _env("LLM_PROVIDER", "ollama"))
     llm_base_url: str = field(default_factory=lambda: _env("LLM_BASE_URL", ""))
     llm_api_key: str = field(default_factory=lambda: _env("LLM_API_KEY", ""), repr=False)
-    llm_model: str = field(default_factory=lambda: _env("LLM_MODEL", "qwen3.5:4b"))
+    llm_model: str = field(default_factory=lambda: _env("LLM_MODEL", "llama4:scout"))
     llm_timeout: int = field(default_factory=lambda: _env_int("LLM_TIMEOUT", _env_int("OLLAMA_TIMEOUT", 900)))
     llm_temperature: float = field(default_factory=lambda: _env_float("LLM_TEMPERATURE", 0.1))
-    llm_num_ctx: int = field(default_factory=lambda: _env_int("LLM_NUM_CTX", 8192))  # só no Ollama
+    llm_num_ctx: int = field(default_factory=lambda: _env_int("LLM_NUM_CTX", 16384))  # só no Ollama
+    # Saída estruturada: envia o JSON Schema do prompt ao provedor (Ollama `format`, OpenAI `json_schema`).
+    llm_structured_output: bool = field(default_factory=lambda: _env_bool("LLM_STRUCTURED_OUTPUT", False))
+    # Geração de critérios de aceitação: trechos relacionados (RAG) por história, além das evidências dela
+    criteria_related_chunks: int = field(default_factory=lambda: _env_int("CRITERIA_RELATED_CHUNKS", 2))
     embeddings_provider: str = field(default_factory=lambda: _env("EMBEDDINGS_PROVIDER", "ollama"))
     embeddings_base_url: str = field(default_factory=lambda: _env("EMBEDDINGS_BASE_URL", ""))
     embeddings_api_key: str = field(default_factory=lambda: _env("EMBEDDINGS_API_KEY", ""), repr=False)
@@ -57,6 +61,11 @@ class Settings:
     whisper_device: str = field(default_factory=lambda: _env("WHISPER_DEVICE", "cpu"))
     whisper_compute_type: str = field(default_factory=lambda: _env("WHISPER_COMPUTE_TYPE", "int8"))
     transcription_language: str = field(default_factory=lambda: _env("TRANSCRIPTION_LANGUAGE", "pt"))
+    # faster_whisper (local, no processo da API) | openai_compatible (servidor HTTP, ex.: GPU via túnel SSH)
+    transcription_provider: str = field(default_factory=lambda: _env("TRANSCRIPTION_PROVIDER", "faster_whisper"))
+    transcription_base_url: str = field(default_factory=lambda: _env("TRANSCRIPTION_BASE_URL", ""))
+    transcription_api_key: str = field(default_factory=lambda: _env("TRANSCRIPTION_API_KEY", ""), repr=False)
+    transcription_timeout: int = field(default_factory=lambda: _env_int("TRANSCRIPTION_TIMEOUT", 1800))
     max_audio_mb: int = field(default_factory=lambda: _env_int("MAX_AUDIO_MB", 500))
     max_document_mb: int = field(default_factory=lambda: _env_int("MAX_DOCUMENT_MB", 20))
     chunk_size: int = field(default_factory=lambda: _env_int("CHUNK_SIZE", 1000))
@@ -68,6 +77,15 @@ class Settings:
     generation_context_pass: bool = field(default_factory=lambda: _env_bool("GENERATION_CONTEXT_PASS", True))
     generation_context_chars: int = field(default_factory=lambda: _env_int("GENERATION_CONTEXT_CHARS", 1200))
     generation_consolidation: bool = field(default_factory=lambda: _env_bool("GENERATION_CONSOLIDATION", True))
+    # Etapa de critérios de aceitação dentro do job de geração (desligada: gere depois, por história ou em lote)
+    generation_criteria: bool = field(default_factory=lambda: _env_bool("GENERATION_CRITERIA", True))
+    # Auditoria semântica das evidências (VALIDACAO_EVIDENCIAS) ao fim do job de geração
+    generation_evidence_audit: bool = field(default_factory=lambda: _env_bool("GENERATION_EVIDENCE_AUDIT", True))
+    # Análise de novas fontes: histórias mais próximas por embeddings para cada trecho novo (posição no ranking),
+    # máximo de histórias por chamada e evidências atuais enviadas por história
+    impact_top_stories: int = field(default_factory=lambda: _env_int("IMPACT_TOP_STORIES", 3))
+    impact_max_stories: int = field(default_factory=lambda: _env_int("IMPACT_MAX_STORIES", 12))
+    impact_evidences_per_story: int = field(default_factory=lambda: _env_int("IMPACT_EVIDENCES_PER_STORY", 3))
     cors_origins: list[str] = field(
         default_factory=lambda: [
             o.strip()

@@ -106,6 +106,7 @@ def source_excerpt(e: dict) -> dict:
     base = {
         "tipo_fonte": e["tipo_fonte"], "nome_arquivo": e["nome_arquivo"], "trecho": e["trecho"],
         "trecho_id": e.get("trecho_id"), "afirmacao": e.get("afirmacao"),
+        "afirmacoes_sustentadas": e.get("afirmacoes_sustentadas") or [],
     }
     if e["tipo_fonte"] == SourceType.AUDIO.value:
         start = loc.get("inicio_segundos")
@@ -138,8 +139,12 @@ def version(v: dict) -> dict:
         "tipo_alteracao_rotulo": label_of(ChangeType, v["tipo_alteracao"]),
         "origem_alteracao": v["origem_alteracao"], "origem_alteracao_rotulo": label_of(ChangeOrigin, v["origem_alteracao"]),
         "originada_por_ia": v["origem_alteracao"] in (
-            ChangeOrigin.AI_GENERATION.value, ChangeOrigin.AI_SUGGESTION.value, ChangeOrigin.AI_SUGGESTION_EDITED.value),
+            ChangeOrigin.AI_GENERATION.value, ChangeOrigin.AI_SUGGESTION.value, ChangeOrigin.AI_SUGGESTION_EDITED.value,
+            ChangeOrigin.AI_CRITERIA.value),
         "historia": content.get("historia"), "conteudo": content, "evidencia_ids": v["evidencia_ids"],
+        "criterio_ids": v.get("criterio_ids") or [], "fontes": v.get("fontes") or [],
+        "status_historia": v.get("status_historia"),
+        "status_historia_rotulo": label_of(StoryStatus, v["status_historia"]) if v.get("status_historia") else None,
         "responsavel": v["responsavel"], "sugestao_atualizacao_id": v["sugestao_atualizacao_id"],
         "observacao": v["observacao"], "data_hora": v["criado_em"],
     }
@@ -155,18 +160,31 @@ def evaluation(ev: dict) -> dict:
     }
 
 
-def story_summary(s: dict) -> dict:
+def story_summary(s: dict, rewrite: str | None = None) -> dict:
     return {
         "id": s["id"], "projeto_id": s["projeto_id"], "codigo": s["codigo"], "titulo": s["titulo"],
         "historia": s["historia"], "status": s["status"], "status_rotulo": label_of(StoryStatus, s["status"]),
         "validada": s["status"] == StoryStatus.APPROVED.value,
         "qualidade_geral": quality_summary(s["qualidade_porcentagem"], None),
         "possui_informacoes_ausentes": bool(s["informacoes_ausentes"]),
+        "reescrita_sugerida": rewrite,
         "versao_atual": s["versao_atual"], "origem": s["origem"], "atualizado_em": s["atualizado_em"],
     }
 
 
-def story(s: dict, evidences: list[dict], versions: list[dict], latest_eval: dict | None, pending_updates: int) -> dict:
+def evidence_audit(a: dict, s: dict | None) -> dict:
+    """Auditoria semântica das evidências; ``desatualizada`` quando a história mudou depois dela."""
+    return {
+        "auditoria_id": a["id"], "historia_id": a["historia_id"], "versao_historia": a["versao_historia"],
+        "desatualizada": bool(s) and a["versao_historia"] != s["versao_atual"], "origem": a["origem"],
+        "job_id": a["job_id"], "componentes": a["componentes"], "criterios": a["criterios"],
+        "problemas_conjunto": a["problemas_conjunto"], "resumo": a["resumo"], "revisoes": a["revisoes"],
+        "modelo": a["modelo"], "versao_prompt": a["versao_prompt"], "data_hora": a["criado_em"],
+    }
+
+
+def story(s: dict, evidences: list[dict], versions: list[dict], latest_eval: dict | None, pending_updates: int,
+          latest_audit: dict | None = None) -> dict:
     audio_sources, document_sources = split_evidences(evidences)
     quality = None
     qus_block = None
@@ -183,7 +201,7 @@ def story(s: dict, evidences: list[dict], versions: list[dict], latest_eval: dic
             "lacunas": latest_eval["lacunas"], "reescrita_sugerida": latest_eval["reescrita_sugerida"],
         }
     return {
-        **story_summary(s),
+        **story_summary(s, latest_eval["reescrita_sugerida"] if latest_eval else None),
         "perfil": s["perfil"], "funcionalidade": s["funcionalidade"], "beneficio": s["beneficio"],
         "qualidade_geral": quality, "criterios_aceitacao": s["criterios_aceitacao"],
         "fontes_audio": audio_sources, "fontes_documentos": document_sources,
@@ -192,6 +210,7 @@ def story(s: dict, evidences: list[dict], versions: list[dict], latest_eval: dic
         "informacoes_ausentes": s["informacoes_ausentes"], "criterios_qus": qus_block,
         "sugestao_scriba": s["sugestao_scriba"], "atualizacoes_pendentes": pending_updates,
         "versoes": [version(v) for v in versions], "criado_em": s["criado_em"],
+        "auditoria_evidencias": evidence_audit(latest_audit, s) if latest_audit else None,
     }
 
 
@@ -224,6 +243,12 @@ def comparison(current: dict | None, proposed: dict) -> dict:
     }
 
 
+def _outdated(sg: dict, s: dict) -> bool:
+    from app.services.updates import is_outdated  # import local: updates usa os presenters
+
+    return is_outdated(sg, s)
+
+
 def suggestion(sg: dict, s: dict | None, with_comparison: bool = True) -> dict:
     audio, documents = split_evidences(sg["evidencias"] or [], source_excerpt)
     data = {
@@ -237,6 +262,9 @@ def suggestion(sg: dict, s: dict | None, with_comparison: bool = True) -> dict:
         "decidido_por": sg["decidido_por"], "decidido_em": sg["decidido_em"],
         "versao_aplicada": sg["versao_aplicada"], "historia_criada_id": sg["historia_criada_id"],
         "job_id": sg["job_id"], "criado_em": sg["criado_em"], "atualizado_em": sg["atualizado_em"],
+        "versao_base": sg.get("versao_base"), "versao_atual_historia": s["versao_atual"] if s else None,
+        "desatualizada": bool(s) and sg["status"] == SuggestionStatus.PENDING.value and _outdated(sg, s),
+        "motivo_decisao": sg.get("motivo_decisao"), "detalhes": sg.get("detalhes") or {},
     }
     if with_comparison:
         data["comparacao"] = comparison(sg["conteudo_atual"], sg["conteudo_proposto"])

@@ -21,6 +21,17 @@ class EvaluationRepository(BaseRepository):
         ).fetchone()
         return self._decode(row)
 
+    def latest_rewrites(self, project_id: int) -> dict[int, str | None]:
+        """Reescrita sugerida da avaliação mais recente de cada história do projeto."""
+        rows = self.conn.execute(
+            "SELECT a.historia_id, a.reescrita_sugerida FROM avaliacoes_qualidade a "
+            "JOIN historias h ON h.id = a.historia_id "
+            "WHERE h.projeto_id = ? AND a.id = ("
+            "SELECT MAX(id) FROM avaliacoes_qualidade WHERE historia_id = a.historia_id)",
+            (project_id,),
+        ).fetchall()
+        return {row[0]: row[1] for row in rows}
+
 
 class QuestionRepository(BaseRepository):
     table = "perguntas_followup"
@@ -48,12 +59,19 @@ class QuestionRepository(BaseRepository):
 
 class UpdateSuggestionRepository(BaseRepository):
     table = "sugestoes_atualizacao"
-    json_columns = ("conteudo_atual", "conteudo_proposto", "evidencias", "fontes")
+    json_columns = ("conteudo_atual", "conteudo_proposto", "evidencias", "fontes", "detalhes")
 
-    def list_by_project(self, project_id: int, status: str | None = None) -> list[dict[str, Any]]:
+    def list_by_project(self, project_id: int, status: str | None = None, story_id: int | None = None
+                        ) -> list[dict[str, Any]]:
+        where, params = "projeto_id = ?", [project_id]
         if status:
-            return self._select("projeto_id = ? AND status = ?", (project_id, status))
-        return self._select("projeto_id = ?", (project_id,))
+            where, params = where + " AND status = ?", params + [status]
+        if story_id is not None:
+            where, params = where + " AND historia_id = ?", params + [story_id]
+        return self._select(where, tuple(params))
+
+    def list_pending_for_story(self, story_id: int) -> list[dict[str, Any]]:
+        return self._select("historia_id = ? AND status = 'pendente'", (story_id,))
 
     def count_pending_for_story(self, story_id: int) -> int:
         row = self.conn.execute(

@@ -40,7 +40,7 @@ reqscriba/
 │   │   ├── openai_compatible.py  # OpenAICompatibleClient: servidores compatíveis com a API da OpenAI
 │   │   ├── embeddings.py         # RemoteEmbedder (em lotes), HashEmbedder (testes/dev offline)
 │   │   ├── vector_store.py       # ChromaVectorStore, InMemoryVectorStore
-│   │   ├── transcriber.py        # FasterWhisperTranscriber
+│   │   ├── transcriber.py        # FasterWhisperTranscriber (local) e RemoteTranscriber (HTTP)
 │   │   ├── extractors.py         # PDF/DOCX/TXT/MD → páginas de texto
 │   │   └── storage.py            # FileStorage (uploads em disco, nomes saneados)
 │   ├── llm/
@@ -151,9 +151,10 @@ revisada_por, revisada_em, criado_em, atualizado_em. Uma por execução do job d
 aprovada pelo analista, condição para gerar HU.
 
 ### 3.14 `itens_analise`
-id, analise_id, tipo (`participante|usuario|requisito_negocio|funcionalidade|fora_de_escopo`), codigo
+id, analise_id, tipo (`participante|usuario|requisito_negocio|funcionalidade|termo|fora_de_escopo`), codigo
 (`RN1..`/`FN1..`; NULL nos demais tipos), texto, complemento (papel na reunião · descrição do usuário ·
-usuário da funcionalidade · motivo de estar fora de escopo), referencias (JSON, só funcionalidades: códigos RN),
+usuário da funcionalidade · significado do termo, NULL se as fontes não o definem · motivo de estar fora de
+escopo), referencias (JSON, só funcionalidades: códigos RN),
 evidencias (JSON, cópias de trechos como em `sugestoes_atualizacao`), historia_ids (JSON, HU geradas a partir
 da funcionalidade), origem (`ia|manual`), editado (0/1), posicao, criado_em, atualizado_em.
 
@@ -219,7 +220,7 @@ União de: critérios QUS ≠ Atende da última avaliação (`qus:<criterio>`), 
   "id": 3, "projeto_id": 1, "job_id": "a1b2…", "origem": "ia", "sistema": "Pedidos por tablet na mesa",
   "fontes": [{"tipo_fonte": "audio", "fonte_id": 4, "nome_arquivo": "kickoff.mp3"}],
   "revisada": false, "revisada_por": null, "revisada_em": null,
-  "totais": {"participante": 2, "usuario": 1, "requisito_negocio": 1, "funcionalidade": 1, "fora_de_escopo": 1},
+  "totais": {"participante": 2, "usuario": 1, "requisito_negocio": 1, "funcionalidade": 1, "termo": 1, "fora_de_escopo": 1},
   "itens": [
     {"id": 10, "tipo": "funcionalidade", "tipo_rotulo": "Funcionalidade", "codigo": "FN1",
      "texto": "fazer pedidos pelo tablet da mesa", "complemento": "cliente", "referencias": ["RN1"],
@@ -285,14 +286,80 @@ frontend usa esses campos para mostrar em quais fontes a IA se baseou.
   instruções ("ETAPA 1: Entender as fontes") e formato. O JSON pede só `analise` (sistema, participantes,
   usuários, requisitos de negócio `RN#`, funcionalidades `FN#`, fora de escopo). Com análise atual, o modelo
   devolve a análise completa e atualizada, mantendo os códigos.
-- **Prompt de histórias (versão 3.0, `### TAREFA: EXTRACAO_HISTORIAS`):** fontes → `CONTEXTO GERAL` →
-  `ANALISE DO PROJETO` (a análise aprovada) → instruções ("ETAPA 1: Escrever as histórias") e formato. O JSON
-  pede `historias` (com `id` `H#`, `funcionalidade_ref` = código FN da análise, `citacao` literal) e
-  `lacunas_conjunto`. Traz os 13 critérios QUS com exemplos incorreto → correto e a lista do que não é
-  história. Na leitura da resposta: funcionalidade e benefício
-  com minúscula inicial (siglas preservadas); `citacao` conferida contra o texto dos trechos citados (se não
-  bater → `afirmacoes_sem_evidencia`); `lacunas_conjunto` (`conflito`, `fluxo_incompleto`) → `informacoes_ausentes`
-  das HU citadas. `funcionalidade_ref` que não existe na análise é ignorado.
+- **Prompts em arquivo:** os prompts de geração ficam em `app/llm/templates/*.md` (cabeçalho com `versao`,
+  `---`, corpo com placeholders `$nome`) e o contrato da resposta em `app/llm/schemas/*.schema.json`. Os
+  blocos QUS (`_qus_individual.md`, `_qus_conjunto.md`) são compartilhados pela geração e pelo impacto. O
+  resultado de cada job registra `versoes_prompt`. Com `REQSCRIBA_LLM_STRUCTURED_OUTPUT=true`, o schema vai
+  ao provedor (Ollama `format`; OpenAI `response_format.json_schema`); sem isso, só se pede JSON. Em ambos os
+  casos a resposta é normalizada pelo código.
+- **Prompt de histórias (`### TAREFA: GERACAO_US_QUS`, template `geracao_us_qus.md`):** fontes → `CONTEXTO GERAL`
+  → `ANALISE DO PROJETO` (a análise aprovada) → instruções e formato. **Não gera critérios de aceitação**: se o
+  modelo devolver algum, ele é descartado e contado em `validacao.historias.criterios_descartados`. O JSON pede
+  `historias` (com `id` `H#`, `funcionalidade_ref`, e `fontes` como lista de
+  `{trecho_id, afirmacoes_sustentadas, citacao}`), `lacunas_conjunto` (`fluxo_incompleto`, `duplicidade`,
+  `granularidade`), `conflitos_identificados` e `cobertura_funcional`. Na leitura: cada citação é conferida
+  contra o texto do PRÓPRIO trecho citado (se não bater → `afirmacoes_sem_evidencia` "Citação não encontrada
+  no trecho F#"); rótulo inexistente → "Referência a trecho inexistente"; o que cada trecho sustenta vai para
+  `evidencias.afirmacao` ("Sustenta: perfil, funcionalidade"); lacunas e conflitos de conjunto →
+  `informacoes_ausentes` das HU citadas; `funcionalidade_ref` e cobertura de FN inexistente são ignorados.
+  Respostas no formato antigo (`fontes` como lista de rótulos e `citacao` única) continuam aceitas.
+- **Prompt de critérios (`### TAREFA: GERACAO_CRITERIOS_ACEITACAO`, template `geracao_criterios_aceitacao.md`):**
+  recebe várias HU por chamada (até `REQSCRIBA_GENERATION_BATCH_CHARS`), cada uma com os rótulos das suas
+  evidências, mais até `REQSCRIBA_CRITERIA_RELATED_CHUNKS` trechos relacionados (RAG, marcados
+  "relacionado") e a análise aprovada (contexto, não evidência). Devolve, por HU, critérios com `dado`,
+  `quando`, `entao` e `fontes` (`trecho_id`, `afirmacoes_sustentadas`, `citacao`), e `lacunas_criterios`. O
+  código monta `criterio` ("Dado …, quando …, então …."), remove duplicados (similaridade ≥ 0,85), limita a 8,
+  troca rótulos por ids de trecho, sinaliza citação divergente, rótulo inexistente e critério sem fonte
+  ("Critério sem trecho das fontes vinculado."). Trecho relacionado citado vira evidência da HU (afirmação
+  "Sustenta critério de aceitação"). Sem base: zero critérios e lacuna `criterios_aceitacao` em
+  `informacoes_ausentes` (não muda o status da HU). HU ausente da resposta ou lote com falha → lacuna, sem
+  derrubar as demais.
+- **Pipeline do job de geração:** `preparacao` → `geracao_us` → `consolidacao_us` → `validacao_us` →
+  `geracao_criterios` → `validacao_criterios` → `persistencia` → `auditoria_evidencias`. Cada etapa registra `status`
+  (`em_andamento | concluida | erro | ignorada`) e `duracao_s` em `resultado.etapas`, gravados a cada início e fim de etapa (a interface mostra a etapa atual) e mantidos quando o job falha. A etapa de
+  critérios não é fatal: se falhar, as HU são gravadas sem critérios e com a lacuna. A v1 da HU já nasce com os
+  critérios. `REQSCRIBA_GENERATION_CRITERIA=false` pula a etapa (gere depois, por HU ou em lote).
+- **Rastreabilidade (Milestone 2):** cada trecho (`trechos_fonte`) tem id permanente, fonte (`tipo_fonte`,
+  `fonte_id`, `nome_arquivo`) e localização; `GET /trechos/{id}` devolve a fonte original e onde o trecho é usado.
+  Evidência = cópia imutável do trecho na HU, com `afirmacoes_sustentadas` (perfil, funcionalidade, beneficio).
+  Critério → `fontes[{trecho_id, evidencia_id, afirmacoes_sustentadas}]`. Versão → `evidencia_ids` e
+  `criterio_ids`. `GET /historias/{id}/rastreabilidade` traz também os critérios, inclusive os substituídos.
+- **Validação estrutural** (`GET /historias/{id}/validacao-estrutural`, `GET /projetos/{id}/validacao-estrutural`):
+  problemas com `tipo` (`campo_obrigatorio`, `id_duplicado`, `criterio_duplicado`, `referencia_inexistente`,
+  `citacao_divergente`, `afirmacao_invalida`, `vinculo_invalido`, `sem_evidencia`), `severidade` (`erro | aviso`),
+  `alvo` (`historia | componente | evidencia | criterio | versao`) e `mensagem`. `valida` = nenhum erro.
+- **Auditoria semântica** (`### TAREFA: VALIDACAO_EVIDENCIAS`, template `validacao_evidencias.md`): classifica cada
+  componente e cada critério como `COMPATIVEL | PARCIALMENTE_COMPATIVEL | INCOMPATIVEL | INSUFICIENTE |
+  SEM_EVIDENCIA`, com a avaliação de cada trecho, os problemas, as partes do critério sem sustentação e uma
+  correção proposta opcional (só texto). Regras do código: sem trecho → `SEM_EVIDENCIA`; não avaliado ou valor
+  desconhecido → `INSUFICIENTE`; trecho fora dos vinculados → problema; resumo contado pelo código. Gravada em
+  `auditorias_evidencia`; revisão humana por item em `POST /auditorias-evidencias/{id}/revisoes`. Etapa
+  `auditoria_evidencias` ao fim do job de geração (não fatal).
+- **Novas fontes (Milestone 3, `### TAREFA: ANALISE_IMPACTO_FONTES`, template `analise_impacto_fontes.md`):** etapas
+  `preparacao` → `recuperacao` → `analise_impacto` → `consolidacao` → `persistencia`. Recebe os trechos novos (F),
+  as HU candidatas com campos, evidências atuais (E), critérios (H…-CA…) e os trechos novos que as apontaram, a
+  análise aprovada e os critérios QUS. Devolve `impactos_identificados` (categoria, história, trechos novos,
+  justificativa, evidências com componentes, `alteracao_proposta` em campos, `criterios_afetados` REVISAR/MANTER),
+  `novas_historias_propostas` (id temporário, campos, fontes com citação), `conflitos_identificados` e
+  `historias_nao_afetadas`. Cada item vira uma sugestão pendente com `tipo` = `confirmacao | complementacao |
+  modificacao | contradicao | nova_necessidade`, `versao_base` e `detalhes` (componentes e critérios afetados,
+  reclassificação, conflitos, alternativa, sinais de recuperação, id temporário e possíveis duplicidades). O
+  resultado do job traz `por_categoria`, fontes analisadas e ignoradas, HU candidatas, analisadas, fora do limite e
+  não afetadas, reclassificadas e descartadas. Regras de classificação e aprovação: D44 e D45.
+- **Versionamento e aprovação (Milestone 4):** cada versão traz `fontes` (fontes que motivaram a mudança),
+  `status_historia`, `evidencia_ids` e `criterio_ids`; a comparação entre versões está em
+  `GET /historias/{id}/versoes/comparacao`. Propostas: `pendente | aprovada | rejeitada | cancelada`, com
+  `motivo_decisao`; `desatualizada` no detalhe quando a HU mudou depois da proposta; aprovação de proposta
+  desatualizada ou de nova necessidade duplicada exige confirmação (`409` até lá). Desaprovar uma HU cancela as
+  propostas pendentes dela. Decisão: D46.
+- **Critérios e versões (Milestone 5):** cada critério traz `versao_historia`, `situacao` (`valido | desatualizado`),
+  `validado_na_versao`, `desatualizado_na_versao` e `motivo_situacao`. Mudança de perfil, funcionalidade ou benefício
+  desatualiza os critérios anteriores; confirmar ou regerar resolve. Regeneração por `escopo` ou `criterio_ids`,
+  mantendo os válidos; em HU aprovada, gera proposta `revisao_criterios`. Decisão: D47.
+- **Critérios sob demanda:** `POST /historias/{id}/criterios/gerar` (síncrono) e
+  `POST /projetos/{id}/criterios/gerar` (job `geracao_criterios`; ignora HU aprovadas, desaprovadas e, sem
+  `substituir`, as que já têm critérios). Os critérios novos substituem os atuais numa nova versão (origem
+  `geracao_criterios_ia`); a anterior é preservada. HU aprovada → `409` (`detalhes.motivo` = `historia_aprovada`).
 - **Geração — modo chamada única:** quando o texto de todas as fontes (mais a análise aprovada) cabe em
   `REQSCRIBA_GENERATION_BATCH_CHARS`, uma única chamada recebe tudo, e as passadas de contexto e de
   consolidação não rodam. Para modelos com contexto grande (ex.: Llama 4 Scout), aumente essa variável
@@ -315,23 +382,30 @@ frontend usa esses campos para mostrar em quais fontes a IA se baseou.
   informado ou a aprovada mais recente), senão `422`. Ela entra no prompt de histórias como "ANALISE DO
   PROJETO", descontada do orçamento dos lotes; não é fonte e não pode ser citada. Depois da criação das HU,
   cada funcionalidade dessa análise guarda os ids das HU que a citaram em `funcionalidade_ref`.
-- **Passada de contexto prévia** (`services/context.py`, `REQSCRIBA_GENERATION_CONTEXT_PASS`, só no modo lotes): antes da
-  extração, o LLM lê todas as fontes selecionadas em lotes (`### TAREFA: CONTEXTO_REUNIAO`) e lista perfis,
-  objetivos e termos, cada item citando rótulos `F`. Itens sem rótulo válido são descartados; itens
-  parecidos (≥ 0,85, mesmo tipo) são mesclados; perfis e objetivos têm prioridade até o limite
-  `REQSCRIBA_GENERATION_CONTEXT_CHARS`. Os itens recebem rótulos `R1..Rn` e entram em todos os prompts de
-  extração. Uma HU que cita `R#` recebe como evidência os trechos reais do item (até 3). O orçamento de cada
-  lote é reduzido pelo tamanho do contexto (piso: metade). Falhas são registradas e a extração segue sem contexto.
+- **Termos do domínio:** a análise das fontes lista, como itens `termo`, os termos que as fontes usam com
+  sentido próprio e o significado dado por elas (`complemento`; `null` quando a fonte não define o termo).
+  Na análise aprovada, eles entram na "ANALISE DO PROJETO" como "Termos do domínio".
+- **Passada de contexto prévia** (`services/context.py`, `REQSCRIBA_GENERATION_CONTEXT_PASS`, só no modo
+  lotes): usada pela análise das fontes e pela análise de novas fontes quando o projeto **não** tem análise
+  aprovada. A geração de HU não a usa: a análise aprovada (usuários, requisitos de negócio, funcionalidades e
+  termos) já dá a cada lote a visão do todo. O LLM lê as fontes em lotes (`### TAREFA: CONTEXTO_REUNIAO`) e
+  lista perfis, objetivos e termos, cada item citando rótulos `F`. Itens sem rótulo válido são descartados;
+  itens parecidos (≥ 0,85, mesmo tipo) são mesclados; perfis e objetivos têm prioridade até o limite
+  `REQSCRIBA_GENERATION_CONTEXT_CHARS`. Os itens recebem rótulos `R1..Rn` e entram nos prompts dos lotes. Um
+  item (de análise ou HU) que cita `R#` recebe como evidência os trechos reais do item (até 3). O orçamento de
+  cada lote é reduzido pelo tamanho do contexto (piso: metade). Falhas são registradas e o job segue sem contexto.
 - **Passada de consolidação** (`services/consolidation.py`, `REQSCRIBA_GENERATION_CONSOLIDATION`, só com mais de um lote): depois da
   deduplicação, o LLM recebe só as candidatas (`C1..Cn`, sem trechos) e devolve apenas operações
   (`### TAREFA: CONSOLIDACAO_HISTORIAS`): `fundir`, `preencher` (perfil/benefício ausente copiado
   literalmente de outra candidata, com as evidências dela; nunca sobrescreve) e `contradicoes` (lacuna
   `conflito` nas envolvidas; candidatas contraditórias nunca são fundidas). O código aplica as operações;
-  falha do LLM mantém as candidatas. O resultado do job traz `contexto` e `consolidacao` (`null` se desligadas).
+  falha do LLM mantém as candidatas. O resultado do job de geração traz `consolidacao` (`null` se desligada ou
+  em chamada única); o da análise de novas fontes traz também `contexto` (`null` quando não houve passada).
 - **Análise de atualização:** para cada HU não desaprovada, busca vetorial restrita às novas fontes
   (top-4) → LLM classifica `sem_relacao|complementa|contradiz` e propõe conteúdo. Trechos novos não
   citados por nenhuma HU passam pela extração → sugestões `novo_requisito` (descartando duplicatas ≥ 0,90).
-  O contexto prévio é construído sobre todas as novas fontes quando elas não cabem numa chamada, e a
+  Sem análise aprovada, o contexto prévio é construído sobre todas as novas fontes quando elas não cabem
+  numa chamada (com análise aprovada, não há passada de contexto), e a
   consolidação roda sobre as candidatas (com mais de um lote) antes do descarte de duplicatas. A análise
   aprovada mais recente entra no prompt como "ANALISE DO PROJETO"; para atualizar a análise com as novas
   fontes, use o job `analise_fontes`.
@@ -392,26 +466,36 @@ Fakes: `FakeLLM` (roteia pelo marcador `### TAREFA:` do prompt), `FakeTranscribe
 |---|---|
 | `REQSCRIBA_DATA_DIR` | `./data` |
 | `REQSCRIBA_LLM_PROVIDER` | `ollama` (ou `openai_compatible`) |
-| `REQSCRIBA_LLM_MODEL` | `qwen3.5:4b` |
+| `REQSCRIBA_LLM_MODEL` | `llama4:scout` |
 | `REQSCRIBA_LLM_BASE_URL` | vazio; obrigatória em `openai_compatible` |
 | `REQSCRIBA_LLM_API_KEY` | vazio |
 | `REQSCRIBA_LLM_TIMEOUT` | `900` (aceita `REQSCRIBA_OLLAMA_TIMEOUT` como alternativa) |
-| `REQSCRIBA_LLM_TEMPERATURE` / `REQSCRIBA_LLM_NUM_CTX` | `0.1` / `8192` (`NUM_CTX` só no Ollama) |
+| `REQSCRIBA_LLM_TEMPERATURE` / `REQSCRIBA_LLM_NUM_CTX` | `0.1` / `16384` (`NUM_CTX` só no Ollama) |
 | `REQSCRIBA_OLLAMA_URL` | `http://localhost:11434` (usada se o Ollama não tiver URL própria) |
 | `REQSCRIBA_EMBEDDINGS_PROVIDER` | `ollama` (ou `openai_compatible`; `hash` para modo offline) |
 | `REQSCRIBA_EMBEDDING_MODEL` | `bge-m3` |
 | `REQSCRIBA_EMBEDDINGS_BASE_URL` / `REQSCRIBA_EMBEDDINGS_API_KEY` | vazios; sem URL própria e com o mesmo provedor, herdam URL e chave do LLM |
 | `REQSCRIBA_VECTOR_STORE` | `chroma` (`memory` para testes) |
-| `REQSCRIBA_WHISPER_MODEL` / `_DEVICE` / `_COMPUTE_TYPE` | `small` / `cpu` / `int8` |
+| `REQSCRIBA_TRANSCRIPTION_PROVIDER` | `faster_whisper` (local) ou `openai_compatible` (servidor HTTP, ex.: repositório `req-scriba-asr`) |
+| `REQSCRIBA_TRANSCRIPTION_BASE_URL` / `REQSCRIBA_TRANSCRIPTION_API_KEY` | vazios; URL obrigatória em `openai_compatible` (ex.: `http://localhost:9001/v1`) |
+| `REQSCRIBA_TRANSCRIPTION_TIMEOUT` | `1800` (segundos, só no remoto) |
+| `REQSCRIBA_WHISPER_MODEL` / `_DEVICE` / `_COMPUTE_TYPE` | `small` / `cpu` / `int8` (no remoto, só o modelo vale: nome listado pelo servidor) |
 | `REQSCRIBA_TRANSCRIPTION_LANGUAGE` | `pt` |
 | `REQSCRIBA_MAX_AUDIO_MB` / `REQSCRIBA_MAX_DOCUMENT_MB` | `500` / `20` |
 | `REQSCRIBA_CHUNK_SIZE` / `REQSCRIBA_CHUNK_OVERLAP` | `1000` / `150` |
 | `REQSCRIBA_TRANSCRIPT_WINDOW_CHARS` | `800` |
 | `REQSCRIBA_GENERATION_BATCH_CHARS` | `6000` (fontes até esse tamanho vão numa chamada única; para modelos de contexto grande, ex. `300000`) |
 | `REQSCRIBA_RAG_TOP_K` | `4` |
-| `REQSCRIBA_GENERATION_CONTEXT_PASS` | `true` (passada de contexto prévia) |
+| `REQSCRIBA_GENERATION_CONTEXT_PASS` | `true` (passada de contexto prévia: análise das fontes e novas fontes sem análise aprovada) |
 | `REQSCRIBA_GENERATION_CONTEXT_CHARS` | `1200` (limite do bloco de contexto nos prompts) |
 | `REQSCRIBA_GENERATION_CONSOLIDATION` | `true` (passada de consolidação) |
+| `REQSCRIBA_GENERATION_CRITERIA` | `true` (etapa de critérios de aceitação dentro do job de geração) |
+| `REQSCRIBA_CRITERIA_RELATED_CHUNKS` | `2` (trechos relacionados por HU no prompt de critérios; `0` desliga) |
+| `REQSCRIBA_GENERATION_EVIDENCE_AUDIT` | `true` (auditoria semântica das evidências ao fim do job de geração) |
+| `REQSCRIBA_IMPACT_TOP_STORIES` | `3` (HU mais próximas por embeddings para cada trecho novo; `0` desliga o sinal) |
+| `REQSCRIBA_IMPACT_MAX_STORIES` | `12` (HU candidatas por chamada de ANALISE_IMPACTO_FONTES) |
+| `REQSCRIBA_IMPACT_EVIDENCES_PER_STORY` | `3` (evidências atuais de cada HU enviadas ao prompt) |
+| `REQSCRIBA_LLM_STRUCTURED_OUTPUT` | `false` (envia o JSON Schema do prompt ao provedor) |
 | `REQSCRIBA_CORS_ORIGINS` | `http://localhost:3000,http://localhost:5173` |
 | `REQSCRIBA_LOG_LEVEL` | `INFO` |
 

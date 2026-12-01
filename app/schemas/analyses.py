@@ -6,17 +6,20 @@ from typing import Any, Literal, Optional
 
 from pydantic import Field
 
-from app.schemas.common import InputModel, OutputModel, ShortText
+from app.schemas.common import InputModel, LongText, OutputModel, ShortText
 
-ItemType = Literal["participante", "usuario", "requisito_negocio", "funcionalidade", "fora_de_escopo"]
+ItemType = Literal["participante", "usuario", "requisito_negocio", "funcionalidade", "termo", "fora_de_escopo"]
 
 
 class AnalysisItemCreate(InputModel):
-    tipo: ItemType = Field(description="participante | usuario | requisito_negocio | funcionalidade | fora_de_escopo")
-    texto: ShortText = Field(description="Nome, papel ou descrição, conforme o tipo", examples=["cliente"])
+    tipo: ItemType = Field(
+        description="participante | usuario | requisito_negocio | funcionalidade | termo | fora_de_escopo",
+    )
+    texto: ShortText = Field(description="Nome, papel, termo ou descrição, conforme o tipo", examples=["cliente"])
     complemento: Optional[ShortText] = Field(
         default=None,
-        description="Papel na reunião (participante), descrição (usuário), usuário (funcionalidade) ou motivo (fora de escopo)",
+        description="Papel na reunião (participante), descrição (usuário), usuário (funcionalidade), "
+                    "significado (termo) ou motivo (fora de escopo)",
     )
     referencias: list[str] = Field(
         default_factory=list, max_length=30,
@@ -33,13 +36,13 @@ class AnalysisItemUpdate(InputModel):
 
 
 class AnalysisCreate(InputModel):
-    sistema: Optional[ShortText] = Field(default=None, examples=["Pedidos por tablet na mesa do restaurante"])
+    sistema: Optional[LongText] = Field(default=None, examples=["Pedidos por tablet na mesa do restaurante"])
     revisada: bool = False
     itens: list[AnalysisItemCreate] = Field(default_factory=list, max_length=200)
 
 
 class AnalysisUpdate(InputModel):
-    sistema: Optional[ShortText] = None
+    sistema: Optional[LongText] = None
     revisada: Optional[bool] = Field(
         default=None, description="True: a análise passa a ser usada como contexto confirmado nas próximas gerações",
     )

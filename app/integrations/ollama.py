@@ -17,6 +17,19 @@ PROVIDER = "ollama"
 PROVIDER_LABEL = "Ollama"
 
 
+def _rate(tokens: int, duration_ns: int) -> str:
+    seconds = duration_ns / 1e9
+    return f"{tokens} tokens em {seconds:.1f}s ({tokens / seconds:.1f} tok/s)" if seconds > 0 else f"{tokens} tokens"
+
+
+def _usage(data: dict[str, Any]) -> str:
+    """Métricas da resposta do Ollama: carga do modelo, leitura do prompt e geração da saída (durações em ns)."""
+    load = (data.get("load_duration") or 0) / 1e9
+    prompt = _rate(data.get("prompt_eval_count") or 0, data.get("prompt_eval_duration") or 0)
+    output = _rate(data.get("eval_count") or 0, data.get("eval_duration") or 0)
+    return f"carga {load:.1f}s | entrada {prompt} | saída {output}"
+
+
 def _same_base_name(listed: str, model: str) -> bool:
     return listed == model or listed.split(":")[0] == model.split(":")[0]
 
@@ -31,7 +44,9 @@ class OllamaClient:
         temperature: float = 0.1,
         num_ctx: int = 8192,
         session: requests.Session | None = None,
+        structured_output: bool = False,
     ) -> None:
+        self.structured_output = structured_output
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.embedding_model = embedding_model
@@ -44,22 +59,23 @@ class OllamaClient:
         return post_json(self.session, f"{self.base_url}{path}", payload, self.timeout, PROVIDER_LABEL)
 
     # -- LLM -----------------------------------------------------------------
-    def _chat(self, messages: list[dict[str, str]]) -> str:
+    def _chat(self, messages: list[dict[str, str]], schema: dict[str, Any] | None = None) -> str:
         payload = {
             "model": self.model,
             "messages": messages,
             "stream": False,
-            "format": "json",
+            # Saída estruturada: o Ollama restringe a geração ao JSON Schema; sem ela, só pede JSON.
+            "format": schema if (schema and self.structured_output) else "json",
             "think": False,  # modelos com raciocínio (qwen3.5) gastam muito mais tokens e tempo sem ganho aqui
             "options": {"temperature": self.temperature, "num_ctx": self.num_ctx},
         }
         started = time.perf_counter()
         data = self._post("/api/chat", payload)
-        logger.info("LLM %s respondeu em %.1fs", self.model, time.perf_counter() - started)
+        logger.info("LLM %s respondeu em %.1fs | %s", self.model, time.perf_counter() - started, _usage(data))
         return (data.get("message") or {}).get("content", "")
 
-    def generate_json(self, system: str, prompt: str) -> dict[str, Any]:
-        return generate_json_with_retry(self._chat, system, prompt)
+    def generate_json(self, system: str, prompt: str, schema: dict[str, Any] | None = None) -> dict[str, Any]:
+        return generate_json_with_retry(self._chat, system, prompt, schema)
 
     # -- Embeddings ----------------------------------------------------------
     def embed(self, texts: list[str]) -> list[list[float]]:

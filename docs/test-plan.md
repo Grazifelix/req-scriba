@@ -64,6 +64,25 @@ Comando: `make test` (equivale a `pytest -q`). Os testes de API e de Chroma usam
 7. LLM citando rótulo inexistente não cria evidência; HU sem evidência é sinalizada.
 8. Documento sem texto extraível nunca é usado na geração.
 9. Contexto e consolidação nunca criam evidência fora do banco nem texto de HU sem fonte: itens de contexto sem trecho são descartados e a consolidação só aplica operações sobre textos já extraídos.
+10. A etapa `GERACAO_US_QUS` nunca grava critérios de aceitação (os que o modelo devolver são descartados e contados).
+11. A etapa `GERACAO_CRITERIOS_ACEITACAO` não altera a HU; sem base nas fontes, grava zero critérios e a lacuna `criterios_aceitacao`.
+12. Cada citação (de HU ou de critério) é conferida contra o próprio trecho citado; divergência, rótulo inexistente e critério sem fonte ficam sinalizados.
+13. Falha da etapa de critérios não perde as HU; o job registra cada etapa com status e duração, inclusive quando falha.
+14. Gerar critérios de uma HU aprovada → 409; a geração sob demanda cria nova versão e preserva a anterior.
+
+15. Critérios ficam em tabela própria: id permanente, versão da HU em que entraram, substituídos preservados; versões listam os critérios vigentes; a migração do JSON é idempotente e não altera a coluna antiga.
+16. Validação estrutural detecta trecho inexistente, citação divergente, ids duplicados, referências inválidas, campos obrigatórios e vínculos quebrados das versões, sem LLM.
+17. Auditoria semântica avalia cada componente e cada critério só pelos seus trechos; o código decide `SEM_EVIDENCIA` e nunca aceita como `COMPATIVEL` um item não avaliado ou com valor desconhecido; a HU não muda; a revisão humana fica registrada.
+
+18. Novas fontes: só fontes não processadas entram (salvo `reprocessar`); nenhuma HU é alterada antes da aprovação; as cinco categorias geram propostas com versão atual e proposta, evidências novas, justificativa e critérios afetados; reclassificação pelo código; nova HU sem duplicar o backlog, com id temporário e código definitivo só ao aprovar.
+
+19. Versões registram as fontes que motivaram a mudança e o status; a comparação mostra campos, critérios e evidências; proposta cancelada ou decidida não pode ser decidida de novo; proposta desatualizada só é aplicada com confirmação, preservando edições posteriores; nova necessidade é checada contra o backlog atual antes do código definitivo.
+
+20. Mudança de perfil, funcionalidade ou benefício desatualiza os critérios anteriores (com o motivo e a indicação da IA), sem apagá-los; lista revisada junto e critérios novos ficam válidos; mudança só de critérios não desatualiza; confirmar valida na versão atual; a regeneração troca só os desatualizados ou os escolhidos, mantém os válidos e preserva os substituídos; em HU aprovada vira proposta aplicada pela aprovação.
+
+Cobertura: `tests/test_criteria_versions.py` (Milestone 5), `tests/test_versioning_approval.py` (Milestone 4), `tests/test_services_updates.py` e `tests/test_domain_impact.py` (Milestone 3), `tests/test_traceability.py` (Milestone 2), `tests/test_db_migration.py` (tabela de critérios), `tests/test_services_criteria.py` (pipeline, critérios, execução independente, API), `tests/test_llm_parsing.py`
+(fontes por afirmação, Dado/Quando/Então), `tests/test_llm_prompts.py` (templates versionados e contrato
+exemplo × schema) e `tests/test_integrations.py` (saída estruturada nos dois adaptadores).
 
 ## 6. Casos de erro
 

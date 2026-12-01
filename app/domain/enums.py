@@ -38,12 +38,22 @@ class SuggestionStatus(LabeledEnum):
     PENDING = "pendente"
     APPROVED = "aprovada"
     REJECTED = "rejeitada"
+    CANCELLED = "cancelada"
 
 
 class SuggestionType(LabeledEnum):
+    """Categorias de impacto de novas fontes (ANALISE_IMPACTO_FONTES). Os três primeiros valores são das
+    sugestões gravadas antes do Milestone 3 e continuam válidos para leitura e decisão."""
+
     COMPLEMENTS = "complementa"
     CONTRADICTS = "contradiz"
     NEW_REQUIREMENT = "novo_requisito"
+    CONFIRMATION = "confirmacao"
+    COMPLEMENTATION = "complementacao"
+    MODIFICATION = "modificacao"
+    CONTRADICTION = "contradicao"
+    NEW_NEED = "nova_necessidade"
+    CRITERIA_REVIEW = "revisao_criterios"
 
 
 class JobStatus(LabeledEnum):
@@ -58,6 +68,8 @@ class JobType(LabeledEnum):
     UPDATE_ANALYSIS = "analise_atualizacao"
     SOURCE_ANALYSIS = "analise_fontes"
     QUALITY_EVALUATION = "avaliacao_qualidade"
+    CRITERIA_GENERATION = "geracao_criterios"
+    EVIDENCE_AUDIT = "auditoria_evidencias"
 
 
 class SourceType(LabeledEnum):
@@ -76,6 +88,7 @@ class ChangeOrigin(LabeledEnum):
     MANUAL_EDIT = "edicao_manual"
     AI_SUGGESTION = "sugestao_ia"
     AI_SUGGESTION_EDITED = "sugestao_ia_editada"
+    AI_CRITERIA = "geracao_criterios_ia"
 
 
 class AnalysisItemType(LabeledEnum):
@@ -83,6 +96,7 @@ class AnalysisItemType(LabeledEnum):
     USER = "usuario"
     BUSINESS_REQUIREMENT = "requisito_negocio"
     FUNCTIONALITY = "funcionalidade"
+    TERM = "termo"
     OUT_OF_SCOPE = "fora_de_escopo"
 
 
@@ -109,9 +123,16 @@ LABELS: dict[Enum, str] = {
     SuggestionStatus.PENDING: "Pendente",
     SuggestionStatus.APPROVED: "Aprovada",
     SuggestionStatus.REJECTED: "Rejeitada",
+    SuggestionStatus.CANCELLED: "Cancelada",
     SuggestionType.COMPLEMENTS: "Complementa história existente",
     SuggestionType.CONTRADICTS: "Contradiz história existente",
     SuggestionType.NEW_REQUIREMENT: "Possível novo requisito",
+    SuggestionType.CONFIRMATION: "Confirmação: nova fonte reafirma a história",
+    SuggestionType.COMPLEMENTATION: "Complementação: nova informação para a história",
+    SuggestionType.MODIFICATION: "Modificação: alteração proposta na história",
+    SuggestionType.CONTRADICTION: "Contradição: fontes incompatíveis",
+    SuggestionType.NEW_NEED: "Nova necessidade: história candidata",
+    SuggestionType.CRITERIA_REVIEW: "Revisão de critérios: novos critérios propostos pela IA",
     JobStatus.PENDING: "Na fila",
     JobStatus.PROCESSING: "Em processamento",
     JobStatus.COMPLETED: "Concluído",
@@ -120,6 +141,8 @@ LABELS: dict[Enum, str] = {
     JobType.UPDATE_ANALYSIS: "Análise de novas fontes",
     JobType.SOURCE_ANALYSIS: "Análise das fontes",
     JobType.QUALITY_EVALUATION: "Avaliação de qualidade",
+    JobType.CRITERIA_GENERATION: "Geração de critérios de aceitação",
+    JobType.EVIDENCE_AUDIT: "Auditoria das evidências",
     SourceType.AUDIO: "Áudio",
     SourceType.DOCUMENT: "Documento",
     ChangeType.MANUAL: "Manual",
@@ -129,10 +152,12 @@ LABELS: dict[Enum, str] = {
     ChangeOrigin.MANUAL_EDIT: "Edição manual",
     ChangeOrigin.AI_SUGGESTION: "Sugestão da IA aplicada",
     ChangeOrigin.AI_SUGGESTION_EDITED: "Sugestão da IA editada e aplicada",
+    ChangeOrigin.AI_CRITERIA: "Critérios de aceitação gerados pela IA",
     AnalysisItemType.PARTICIPANT: "Participante da reunião",
     AnalysisItemType.USER: "Usuário do sistema",
     AnalysisItemType.BUSINESS_REQUIREMENT: "Requisito de negócio",
     AnalysisItemType.FUNCTIONALITY: "Funcionalidade",
+    AnalysisItemType.TERM: "Termo do domínio",
     AnalysisItemType.OUT_OF_SCOPE: "Fora de escopo",
 }
 

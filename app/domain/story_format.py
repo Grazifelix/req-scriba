@@ -31,8 +31,12 @@ def clean_element(value: str | None) -> str | None:
 
 
 def lower_first(value: str | None) -> str | None:
-    """Minúscula inicial ("Fazer pedidos" → "fazer pedidos"), preservando siglas ("PDV", "QR")."""
-    if not value or len(value) < 2 or not value[0].isupper() or not value[1].islower():
+    """Minúscula inicial ("Fazer pedidos" → "fazer pedidos", "O cliente" → "o cliente"), preservando siglas
+    ("PDV", "QR"): só a primeira palavra com mais de uma letra maiúscula seguida é tratada como sigla."""
+    if not value or not value[0].isupper():
+        return value
+    first = value.split()[0]
+    if len(first) > 1 and not first[1].islower():
         return value
     return value[0].lower() + value[1:]
 
@@ -65,6 +69,22 @@ def parse_story_text(text: str) -> dict[str, str | None] | None:
             "beneficio": None,
         }
     return None
+
+
+# Início de outra história: marcador "H2:" ou, após ";", "." ou quebra de linha, um novo "Como <perfil>, quero".
+_SPLIT_MARKER_RE = re.compile(
+    r"\bH\d+\s*:\s*"
+    r"|(?:(?<=[;.])\s+|\s*\n\s*)(?=como\s[^,;.]+,\s*(?:eu\s+)?(?:quero|gostaria|preciso|desejo)\b)",
+    re.IGNORECASE,
+)
+
+
+def split_story_texts(text: str) -> list[str]:
+    """Separa uma reescrita com várias histórias ("H1: Como …; H2: Como …" ou "Como …; Como …").
+    Texto com uma só história: [texto]."""
+    parts = [p.strip().rstrip(";").strip() for p in _SPLIT_MARKER_RE.split(text or "")]
+    parts = [p for p in parts if p]
+    return parts or [(text or "").strip()]
 
 
 def follows_template(perfil: str | None, funcionalidade: str | None, beneficio: str | None) -> bool:
