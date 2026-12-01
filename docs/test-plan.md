@@ -45,11 +45,11 @@ Comando: `make test` (equivale a `pytest -q`). Os testes de API e de Chroma usam
 - contrato de erro: 404 de recurso, 404 de rota, 422 de Pydantic (`entrada_invalida`), 422 de negócio,
   409 de conflito — todos com `{"erro": {...}}`;
 - listas no formato `{"itens","total"}`;
-- CRUD de análises e itens (criar, adicionar item com código FN, editar, marcar revisada com `X-Usuario`,
+- CRUD de análises e itens (criar, adicionar item com código FN, editar, marcar revisada pelo usuário logado,
   422 de tipo inválido e de referência indevida, excluir, 404 depois);
 - `/openapi.json` contém todas as rotas documentadas em `architecture.md`;
 - `GET /audios/{id}/arquivo` devolve o binário com `content-type` correto;
-- CORS para o frontend em outra origem: preflight com `X-Usuario` na origem permitida; origem fora da
+- CORS para o frontend em outra origem: preflight com `Authorization` na origem permitida; origem fora da
   lista sem `Access-Control-Allow-Origin`; erros 404 e 500 com cabeçalhos CORS e `{"erro": {...}}`;
   500 sem detalhes internos.
 

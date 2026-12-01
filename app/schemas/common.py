@@ -36,6 +36,7 @@ class ErrorResponse(BaseModel):
 
 
 ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
+    401: {"model": ErrorResponse, "description": "Sem sessão válida (token ausente, expirado ou encerrado)"},
     404: {"model": ErrorResponse, "description": "Recurso não encontrado"},
     409: {"model": ErrorResponse, "description": "Conflito de estado"},
     422: {"model": ErrorResponse, "description": "Entrada inválida ou regra de negócio violada"},

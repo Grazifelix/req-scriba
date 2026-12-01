@@ -27,6 +27,13 @@ class NotFoundError(AppError):
         return cls(f"{entity} {entity_id} não encontrado(a).", {"recurso": entity, "id": entity_id})
 
 
+class AuthenticationError(AppError):
+    """Credenciais inválidas ou sessão ausente, expirada ou revogada."""
+
+    status_code = 401
+    code = "nao_autenticado"
+
+
 class BusinessValidationError(AppError):
     status_code = 422
     code = "validacao"

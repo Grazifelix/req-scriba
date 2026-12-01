@@ -6,7 +6,7 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, status
 
-from app.api.deps import get_actor, get_container, get_uow
+from app.api.deps import get_actor, get_container, get_uow, require_project_access
 from app.core.container import Container
 from app.db.unit_of_work import UnitOfWork
 from app.domain.enums import StoryStatus
@@ -23,7 +23,8 @@ from app.services.stories import StoryService
 from app.services.traceability import TraceabilityService
 from app.workers import tasks
 
-router = APIRouter(tags=["Histórias de Usuário"], responses=ERROR_RESPONSES)
+router = APIRouter(tags=["Histórias de Usuário"], responses=ERROR_RESPONSES,
+                   dependencies=[Depends(require_project_access)])
 StatusFilter = Literal["em_revisao", "falta_informacao", "aprovada", "desaprovada"]
 
 

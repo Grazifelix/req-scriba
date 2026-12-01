@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query, Response, status
 
-from app.api.deps import get_container, get_uow
+from app.api.deps import CurrentUser, get_container, get_uow, require_project_access
 from app.core.container import Container
 from app.db.unit_of_work import UnitOfWork
 from app.schemas.common import ERROR_RESPONSES
@@ -13,7 +13,7 @@ from app.schemas.sources import SearchOut
 from app.services import retrieval
 from app.services.projects import ProjectService
 
-router = APIRouter(tags=["Projetos"], responses=ERROR_RESPONSES)
+router = APIRouter(tags=["Projetos"], responses=ERROR_RESPONSES, dependencies=[Depends(require_project_access)])
 
 
 def _service(uow: UnitOfWork = Depends(get_uow), container: Container = Depends(get_container)) -> ProjectService:
@@ -21,14 +21,16 @@ def _service(uow: UnitOfWork = Depends(get_uow), container: Container = Depends(
 
 
 @router.post("/projetos", response_model=ProjectOut, status_code=status.HTTP_201_CREATED, summary="Criar projeto")
-def create_project(body: ProjectCreate, service: ProjectService = Depends(_service)):
-    return service.create(body.titulo, body.descricao)
+def create_project(body: ProjectCreate, service: ProjectService = Depends(_service),
+                   current: CurrentUser = Depends(require_project_access)):
+    return service.create(body.titulo, body.descricao, current.id)
 
 
 @router.get("/projetos", response_model=ProjectList, summary="Listar projetos",
-            description="Lista projetos com totais de fontes, histórias prontas/pendentes, qualidade geral e backlog.")
-def list_projects(service: ProjectService = Depends(_service)):
-    return service.list()
+            description="Lista os projetos do usuário logado com totais de fontes, histórias prontas/pendentes, "
+                        "qualidade geral e backlog.")
+def list_projects(service: ProjectService = Depends(_service), current: CurrentUser = Depends(require_project_access)):
+    return service.list(current.id)
 
 
 @router.get("/projetos/{projeto_id}", response_model=ProjectOut, summary="Detalhar projeto")

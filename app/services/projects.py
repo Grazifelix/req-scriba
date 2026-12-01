@@ -39,15 +39,16 @@ class ProjectService:
             analysis["sistema"] if analysis else None,
         )
 
-    def create(self, titulo: str, descricao: str | None) -> dict:
+    def create(self, titulo: str, descricao: str | None, usuario_id: int) -> dict:
         now = utc_now_iso()
         project_id = self.uow.projects.insert(
-            {"titulo": titulo, "descricao": descricao, "criado_em": now, "atualizado_em": now}
+            {"usuario_id": usuario_id, "titulo": titulo, "descricao": descricao, "criado_em": now, "atualizado_em": now}
         )
         return self.get(project_id)
 
-    def list(self) -> dict:
-        return presenters.listing([self._present(p) for p in self.uow.projects.list_all()])
+    def list(self, usuario_id: int) -> dict:
+        """Só os projetos do usuário; o acesso a um projeto por id é conferido em ``api/deps.py``."""
+        return presenters.listing([self._present(p) for p in self.uow.projects.list_by_owner(usuario_id)])
 
     def get(self, project_id: int) -> dict:
         return self._present(require_project(self.uow, project_id))

@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, Response, UploadFile, status
 from fastapi.responses import FileResponse
 
-from app.api.deps import get_container, get_uow
+from app.api.deps import get_container, get_uow, require_project_access
 from app.core.container import Container
 from app.db.unit_of_work import UnitOfWork
 from app.integrations.storage import sanitize_filename
@@ -18,7 +18,7 @@ from app.services.audios import AudioService
 from app.services.documents import DocumentService
 from app.workers import tasks
 
-router = APIRouter(responses=ERROR_RESPONSES)
+router = APIRouter(responses=ERROR_RESPONSES, dependencies=[Depends(require_project_access)])
 
 
 def _audios(uow: UnitOfWork = Depends(get_uow), container: Container = Depends(get_container)) -> AudioService:

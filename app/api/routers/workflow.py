@@ -6,7 +6,7 @@ from typing import Literal, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query, status
 
-from app.api.deps import get_actor, get_container, get_uow
+from app.api.deps import get_actor, get_container, get_uow, require_project_access
 from app.core.container import Container
 from app.db.unit_of_work import UnitOfWork
 from app.domain.enums import QuestionStatus
@@ -22,7 +22,7 @@ from app.services.questions import QuestionService
 from app.services.updates import UpdateService, start_analysis
 from app.workers import tasks
 
-router = APIRouter(responses=ERROR_RESPONSES)
+router = APIRouter(responses=ERROR_RESPONSES, dependencies=[Depends(require_project_access)])
 
 
 def _quality(uow: UnitOfWork = Depends(get_uow), container: Container = Depends(get_container)) -> QualityService:

@@ -68,7 +68,7 @@ responsivo e acessível, sem retrabalho no backend. A seção 8 reúne o necess�
 
 - Libere a origem do frontend no backend com `REQSCRIBA_CORS_ORIGINS`, separando as origens por vírgula.
   O padrão é `http://localhost:3000,http://localhost:5173`.
-- Em produção, liste as origens exatas, sem curinga. Sem autenticação, um curinga permitiria que qualquer
+- Em produção, liste as origens exatas, sem curinga. Um curinga permitiria que qualquer
   site aberto no navegador chamasse a API.
 - Origens fora da lista são bloqueadas pelo navegador. Se isso ocorrer, confira primeiro essa variável.
 - A API não usa cookies nem credenciais: **não** envie `credentials: "include"`, pois o navegador
@@ -98,5 +98,7 @@ defina um timeout curto no cliente e mostre o estado de carregamento.
 - Todo erro segue `{"erro": {"codigo", "mensagem", "detalhes"}}`. Use `codigo` na lógica e exiba `mensagem`.
   Em `422 entrada_invalida`, `detalhes` lista `{"campo", "mensagem"}`, útil para marcar o formulário.
 - Falha de rede sem resposta HTTP indica API fora do ar ou origem não liberada.
-- Envie `X-Usuario` nas alterações para registrar o responsável (padrão: `engenheiro`). É apenas uma
-  identificação, não autenticação.
+- Envie `Authorization: Bearer <token>` em toda requisição (token de `POST /auth/login` ou `/auth/cadastro`).
+  `401 nao_autenticado` significa sessão ausente, expirada ou encerrada: volte à tela de login. O nome do usuário
+  logado é registrado como responsável pelas alterações.
+- Para tocar áudio em `<audio src>`, acrescente `?token=<token>` à `url_arquivo` (única rota que aceita).

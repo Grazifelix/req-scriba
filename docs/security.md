@@ -54,12 +54,18 @@ de clientes). As práticas abaixo são obrigatórias.
 O frontend (projeto separado) deve repetir validações básicas (extensão, tamanho, campos obrigatórios) para
 feedback imediato — **mas a validação do servidor é a única confiável** e nunca deve ser relaxada.
 
-## 7. Preparação para autenticação futura
+## 7. Autenticação e controle de acesso
 
-- Cabeçalho `X-Usuario` já identifica o responsável em versões, decisões e respostas; será
-  substituído pela identidade do token (JWT/OAuth2) sem mudar os serviços.
-- Dependência `get_actor()` em `api/deps.py` é o único ponto a alterar.
-- Todas as entidades pertencem a um `projeto_id`, permitindo escopo por usuário/equipe.
+- Login por e-mail e senha (`/auth/login`); cadastro aberto (`/auth/cadastro`). Senhas só como hash scrypt com
+  salt; a resposta de credenciais inválidas é a mesma para e-mail inexistente, senha errada e conta inativa.
+- Sessão por token aleatório enviado em `Authorization: Bearer`; o banco guarda só o SHA-256 dele, com expiração
+  (`REQSCRIBA_SESSION_HOURS`) e revogação no logout. Toda rota exige sessão, exceto `/health`, cadastro e login.
+- `?token=` só é aceito em `GET /audios/{id}/arquivo` (o `<audio src>` não envia cabeçalhos).
+- Cada projeto tem dono (`usuario_id`); recurso de projeto de outro usuário responde `404`
+  (`require_project_access` em `api/deps.py`).
+- O responsável registrado em versões, decisões e respostas é o nome do usuário logado; `X-Usuario` é ignorado.
+- Preparado para recuperação de senha e código por e-mail (tabela `codigos_verificacao`, ver D50 em
+  `architecture.md`). **Fora do escopo atual:** limite de tentativas de login (use o proxy reverso, §9).
 
 ## 8. Separação clara de dados
 
@@ -72,7 +78,7 @@ feedback imediato — **mas a validação do servidor é a única confiável** e
 
 - Limites de tamanho de upload e de lote do LLM evitam exaustão de memória.
 - CORS restrito às origens configuradas em `REQSCRIBA_CORS_ORIGINS`: liste as origens exatas do frontend,
-  sem curinga. CORS só limita navegadores e não substitui autenticação; `make run` escuta em `0.0.0.0`,
+  sem curinga. CORS só limita navegadores; `make run` escuta em `0.0.0.0`,
   então a API fica acessível a outras máquinas da rede, sem controle de acesso.
 - Recomendado para uso em rede: proxy reverso com TLS e rate limiting (fora do escopo da v1).
 

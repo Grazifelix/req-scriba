@@ -20,6 +20,7 @@ from app.repositories.stories import (
     StoryRepository,
     VersionRepository,
 )
+from app.repositories.users import SessionRepository, UserRepository, VerificationCodeRepository
 from app.repositories.workflow import (
     EvaluationRepository,
     JobRepository,
@@ -34,6 +35,9 @@ class UnitOfWork:
     def __init__(self, db: Database) -> None:
         self.db = db
         self.conn = db.connect()
+        self.users = UserRepository(self.conn)
+        self.sessions = SessionRepository(self.conn)
+        self.verification_codes = VerificationCodeRepository(self.conn)
         self.projects = ProjectRepository(self.conn)
         self.audios = AudioRepository(self.conn)
         self.segments = SegmentRepository(self.conn)

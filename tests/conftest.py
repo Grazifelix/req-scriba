@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from app.core.config import Settings
+from app.core import security
 from app.core.container import Container
 from app.db.database import Database
 from app.integrations.embeddings import HashEmbedder
@@ -15,6 +16,7 @@ from app.integrations.storage import FileStorage
 from app.integrations.vector_store import InMemoryVectorStore
 from app.services.analysis import AnalysisService
 from app.services.audios import AudioService, transcribe_audio
+from app.services.auth import AuthService
 from app.services.documents import DocumentService, process_document
 from app.services.projects import ProjectService
 from tests.fakes import FakeLLM, FakeTranscriber
@@ -26,9 +28,19 @@ DOC_TEXT = (
 )
 
 
+@pytest.fixture(autouse=True)
+def fast_password_hash(monkeypatch):
+    """scrypt com custo baixo nos testes (o de produção leva ~0,2 s por hash). O formato guarda os parâmetros,
+    então a verificação continua igual."""
+    monkeypatch.setattr(security, "SCRYPT_N", 2**4)
+
+
 @pytest.fixture
 def container(tmp_path: Path) -> Container:
-    settings = Settings(data_dir=tmp_path / "data")
+    # Em produção o job de geração só gera as US (critérios e auditoria sob demanda). Aqui as duas etapas ficam
+    # ligadas porque muitos cenários usam o job para montar histórias já com critérios e auditoria; o padrão
+    # desligado é coberto em test_services_criteria.py.
+    settings = Settings(data_dir=tmp_path / "data", generation_criteria=True, generation_evidence_audit=True)
     settings.ensure_dirs()
     db = Database(settings.db_path)
     db.initialize()
@@ -38,10 +50,35 @@ def container(tmp_path: Path) -> Container:
     )
 
 
-@pytest.fixture
-def project_id(container: Container) -> int:
+PASSWORD = "senha-segura-123"
+
+
+def create_user(container: Container, nome: str = "ana", email: str = "ana@exemplo.com") -> dict:
     with container.uow() as uow:
-        return ProjectService(uow, container).create("Escola", "Projeto de teste")["id"]
+        return AuthService(uow, container.settings.session_hours).create_user(nome, email, PASSWORD)
+
+
+def login_headers(container: Container, email: str) -> dict[str, str]:
+    with container.uow() as uow:
+        token = AuthService(uow, container.settings.session_hours).login(email, PASSWORD)["token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.fixture
+def user(container: Container) -> dict:
+    """Dono dos projetos dos testes; o nome dele é o responsável registrado nas rotas da API."""
+    return create_user(container)
+
+
+@pytest.fixture
+def auth_headers(container: Container, user: dict) -> dict[str, str]:
+    return login_headers(container, user["email"])
+
+
+@pytest.fixture
+def project_id(container: Container, user: dict) -> int:
+    with container.uow() as uow:
+        return ProjectService(uow, container).create("Escola", "Projeto de teste", user["id"])["id"]
 
 
 def upload_audio(container: Container, project_id: int, name: str = "reuniao.wav", data: bytes = WAV_BYTES) -> int:
