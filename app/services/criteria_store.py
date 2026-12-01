@@ -5,7 +5,8 @@
 - critério com o mesmo texto (normalizado) de um vigente mantém a linha e o id permanente; posição, código,
   título e campos de rastreabilidade são atualizados se vierem na lista nova;
 - critério novo vira linha nova, ligada à versão da história em que entrou (``versao_historia``);
-- vigente que não está na lista nova é marcado ``substituido`` (com ``substituido_na_versao``), nunca apagado.
+- vigente que não está na lista nova é marcado ``substituido`` (com ``substituido_na_versao``), nunca apagado;
+- vigentes com o mesmo texto: só o primeiro é reaproveitado, os demais viram ``substituido``.
 
 As fontes de cada critério recebem o ``evidencia_id`` da evidência da história que copia o trecho citado.
 """
@@ -41,7 +42,13 @@ def sync_criteria(uow: UnitOfWork, story_id: int, criteria: list[dict[str, Any]]
     """Reconcilia os critérios vigentes da história com ``criteria``. Retorna os ids vigentes, na ordem."""
     now = utc_now_iso()
     evidence_by_chunk = {e["trecho_id"]: e["id"] for e in uow.evidences.list_by_story(story_id) if e["trecho_id"]}
-    current = {normalize(r["criterio"]): r for r in uow.criteria.list_current(story_id)}
+    current: dict[str, dict[str, Any]] = {}
+    extras: list[dict[str, Any]] = []  # vigentes com texto repetido (dados antigos): saem como substituídos
+    for r in uow.criteria.list_current(story_id):
+        if normalize(r["criterio"]) in current:
+            extras.append(r)
+        else:
+            current[normalize(r["criterio"])] = r
     kept: list[int] = []
     for position, item in enumerate(criteria, start=1):
         values = _row_values(item, position, evidence_by_chunk)
@@ -58,7 +65,7 @@ def sync_criteria(uow: UnitOfWork, story_id: int, criteria: list[dict[str, Any]]
                 "historia_id": story_id, **values, "versao_historia": version, "status": CURRENT,
                 "situacao": VALID, "validado_na_versao": version, "criado_em": now, "atualizado_em": now,
             }))
-    for row in current.values():
+    for row in [*current.values(), *extras]:
         uow.criteria.update(row["id"], {"status": REPLACED, "substituido_na_versao": version, "atualizado_em": now})
     return kept
 

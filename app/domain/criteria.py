@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.domain.text import normalize
+
 # Campos de rastreabilidade dos critérios gerados pela IA, preservados quando presentes.
 CRITERION_EXTRA_FIELDS = ("dado", "quando", "entao", "fontes", "informacoes_ausentes", "afirmacoes_sem_evidencia", "origem")
 # Metadados do armazenamento: aparecem na API, mas não contam como conteúdo da história.
@@ -20,11 +22,14 @@ ORIGINS = ("ia", "manual", "legado")
 
 
 def number_criteria(criteria: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
-    """Atribui códigos CA01, CA02… pela posição, preservando título, texto e os campos de rastreabilidade."""
-    numbered = []
+    """Atribui códigos CA01, CA02… pela posição, preservando título, texto e os campos de rastreabilidade.
+    Critério vazio ou com texto repetido (normalizado) é descartado: fica a primeira ocorrência."""
+    numbered, seen = [], set()
     for c in criteria or []:
-        if not (c.get("criterio") or "").strip():
+        key = normalize(c.get("criterio"))
+        if not key or key in seen:
             continue
+        seen.add(key)
         i = len(numbered) + 1
         item = {"id": f"CA{i:02d}", "titulo": (c.get("titulo") or f"Critério {i}").strip(), "criterio": c["criterio"].strip()}
         item.update({k: c[k] for k in CRITERION_EXTRA_FIELDS if c.get(k) is not None})

@@ -124,6 +124,37 @@ def test_individual_regeneration_by_criterion_id(container, unapproved):
     assert exc.value.details["motivo"] == "sem_desatualizados"
 
 
+def test_individual_regeneration_returns_one_replacement_even_if_model_returns_full_set(container, unapproved):
+    first, second = criteria(container, unapproved)
+    copy_of_first = {k: first[k] for k in ("dado", "quando", "entao")}
+    other = {"dado": "um aluno sem notas", "quando": "o boletim for emitido", "entao": "aparece sem nota"}
+    container.llm.handlers["GERACAO_CRITERIOS_ACEITACAO"] = lambda p: {"historias": [{"id": h, "criterios_aceitacao": [
+        copy_of_first, NEW_CRITERION, other]} for h in re.findall(r"^\[(H\d+)\]", p, flags=re.M)]}
+    container.llm.calls.clear()
+    with container.uow() as uow:
+        result = CriteriaService(uow, container).generate(unapproved, "ana", criterion_ids=[second["criterio_id"]])
+    [prompt] = container.llm.prompts_for("GERACAO_CRITERIOS_ACEITACAO")
+    assert f"Reescreva apenas estes critérios (devolva no máximo 1 critério(s), um substituto para cada):\n- {second['criterio']}" in prompt
+    current = result["criterios_aceitacao"]
+    assert len(current) == 2 and current[0]["criterio_id"] == first["criterio_id"]  # a cópia do mantido é descartada
+    assert current[1]["entao"] == NEW_CRITERION["entao"]
+
+
+def test_duplicate_current_rows_are_cleaned_on_next_save(container, unapproved):
+    first, second = criteria(container, unapproved)
+    with container.uow() as uow:  # dados antigos: duas linhas vigentes com o mesmo texto
+        row = uow.criteria.get(first["criterio_id"])
+        copy_id = uow.criteria.insert({k: v for k, v in row.items() if k != "id"})
+    assert len(criteria(container, unapproved)) == 3
+    payload = [{"criterio": first["criterio"]}, {"criterio": first["criterio"].upper()}]  # 2º excluído, repetido no envio
+    after = edit(container, unapproved, {"criterios_aceitacao": payload})["criterios_aceitacao"]
+    assert [c["criterio_id"] for c in after] == [first["criterio_id"]]
+    with container.uow() as uow:
+        assert uow.criteria.get(copy_id)["status"] == "substituido"
+        assert uow.criteria.get(second["criterio_id"])["status"] == "substituido"
+        assert len(uow.criteria.list_by_story(unapproved)) == 3  # nenhuma linha nova criada
+
+
 def test_approved_story_regeneration_is_a_proposal_applied_on_approval(container, project_id, approved_story):  # noqa: F811
     analyze(container, project_id, [new_doc(container, project_id)])
     [modification] = suggestions(container, project_id, approved_story)
