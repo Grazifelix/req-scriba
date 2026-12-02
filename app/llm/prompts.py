@@ -236,17 +236,24 @@ def story_generation_prompt(
 
 
 def criteria_story_block(label: str, story: dict[str, Any], evidence_labels: list[str],
-                         kept: list[str] | None = None) -> str:
+                         kept: list[str] | None = None, replacing: list[str] | None = None) -> str:
     """História enviada ao prompt de critérios: texto, campos, rótulos das evidências e, numa regeneração parcial,
-    os critérios que continuam valendo (``kept``), para o modelo não repeti-los."""
+    os critérios que continuam valendo (``kept``), para o modelo não repeti-los, e os escolhidos para reescrever
+    (``replacing``), para ele devolver só os substitutos."""
     validated = "".join(f"\n- {text}" for text in kept or [])
+    rewrite = "".join(f"\n- {text}" for text in replacing or [])
     block = (
         f"[{label}] {story.get('historia')}\n"
         f"Perfil: {story.get('perfil') or '(ausente)'} | Funcionalidade: {story.get('funcionalidade')} | "
         f"Benefício: {story.get('beneficio') or '(ausente)'}\n"
         f"Evidências vinculadas: {', '.join(evidence_labels) or '(nenhuma)'}"
     )
-    return block + (f"\nCritérios já validados (continuam valendo; não repita nem reescreva):{validated}" if kept else "")
+    if kept:
+        block += f"\nCritérios já validados (continuam valendo; não repita nem reescreva):{validated}"
+    if replacing:
+        block += (f"\nReescreva apenas estes critérios (devolva no máximo {len(replacing)} critério(s), "
+                  f"um substituto para cada):{rewrite}")
+    return block
 
 
 def criteria_prompt(stories: list[str], blocks: list[dict[str, Any]], analysis_text: str | None = None) -> str:
@@ -390,7 +397,15 @@ def individual_evaluation_prompt(story: dict[str, Any]) -> str:
     return f"""### TAREFA: AVALIACAO_QUS_INDIVIDUAL
 Avalie a História de Usuário abaixo segundo os 8 critérios individuais do framework QUS.
 Para cada critério responda "resultado" ("Atende", "Atenção" ou "Não atende"), "evidencia"
-(justificativa objetiva citando a história) e "acao" (correção sugerida ou "Nenhuma ação necessária").
+(o motivo do resultado) e "acao" (a correção sugerida ou "Nenhuma ação necessária").
+
+Escreva "evidencia" e "acao" para um usuário leigo:
+- Uma frase curta cada, com até 20 palavras.
+- Linguagem simples e direta: sem jargão, sem nome do critério, sem repetir a história inteira.
+- Cite só a palavra ou o trecho da história que causa o problema.
+Exemplo: {{"resultado": "Não atende", "evidencia": "Junta duas ações: cadastrar e editar.",
+"acao": "Divida em duas histórias, uma para cada ação."}}
+
 Liste também as "lacunas": informações necessárias que estão ausentes ou mal definidas (não as invente).
 
 Critérios:

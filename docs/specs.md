@@ -375,7 +375,7 @@ frontend usa esses campos para mostrar em quais fontes a IA se baseou.
   `geracao_criterios_ia`); a anterior é preservada. HU aprovada → `409` (`detalhes.motivo` = `historia_aprovada`).
 - **Geração — modo chamada única:** quando o texto de todas as fontes (mais a análise aprovada) cabe em
   `REQSCRIBA_GENERATION_BATCH_CHARS`, uma única chamada recebe tudo, e as passadas de contexto e de
-  consolidação não rodam. Para modelos com contexto grande (ex.: Llama 4 Scout), aumente essa variável
+  consolidação não rodam. Para modelos com contexto grande (ex.: Qwen 3.8 27B), aumente essa variável
   (ex.: `300000`).
 - **Geração — modo lotes:** lotes de até 6000 caracteres. Com áudios: cada lote de janelas de transcrição é
   enriquecido com até 4 trechos de documentos recuperados por RAG (filtro pelas fontes selecionadas);
@@ -479,7 +479,7 @@ Fakes: `FakeLLM` (roteia pelo marcador `### TAREFA:` do prompt), `FakeTranscribe
 |---|---|
 | `REQSCRIBA_DATA_DIR` | `./data` |
 | `REQSCRIBA_LLM_PROVIDER` | `ollama` (ou `openai_compatible`) |
-| `REQSCRIBA_LLM_MODEL` | `llama4:scout` |
+| `REQSCRIBA_LLM_MODEL` | `qwen3.8:27b` |
 | `REQSCRIBA_LLM_BASE_URL` | vazio; obrigatória em `openai_compatible` |
 | `REQSCRIBA_LLM_API_KEY` | vazio |
 | `REQSCRIBA_LLM_TIMEOUT` | `900` (aceita `REQSCRIBA_OLLAMA_TIMEOUT` como alternativa) |

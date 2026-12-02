@@ -26,6 +26,10 @@ Avalie a HISTÓRIA ALVO em relação às DEMAIS HISTÓRIAS DO BACKLOG, apenas no
 critério, responda "resultado" ("Atende", "Atenção" ou "Não atende") e "observacao" (cite os códigos das
 histórias relacionadas quando houver conflito, dependência ou lacuna).
 
+Escreva "observacao" para um usuário leigo: uma frase curta, com até 25 palavras, em linguagem simples, sem
+jargão e sem repetir o texto das histórias. Ex.: "Falta uma história para cadastrar o pedido; só há a de
+editar (US-004)." ou "Não há conflito com as demais histórias."
+
 Critérios:
 $criterios
 

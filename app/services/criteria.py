@@ -60,6 +60,8 @@ class CriteriaTarget:
     related: list[dict[str, Any]] = field(default_factory=list)
     # regeneração parcial: critérios vigentes que continuam valendo (vão ao prompt como "já validados")
     kept: list[dict[str, Any]] = field(default_factory=list)
+    # regeneração individual: critérios escolhidos para reescrever (o modelo devolve só os substitutos)
+    replacing: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -170,7 +172,8 @@ def generate_criteria(
     failures: list[dict[str, Any]] = []
     for batch in _batches(targets, container.settings.generation_batch_chars):
         blocks, mapping, story_labels = _label_batch(batch)
-        stories = [prompts.criteria_story_block(t.ref, t.story, story_labels[t.ref], [c["criterio"] for c in t.kept])
+        stories = [prompts.criteria_story_block(t.ref, t.story, story_labels[t.ref], [c["criterio"] for c in t.kept],
+                                                [c["criterio"] for c in t.replacing])
                    for t in batch]
         try:
             data = container.llm.generate_json(
@@ -255,10 +258,19 @@ def plan(story: dict, scope: str = "auto", criterion_ids: list[int] | None = Non
     return replaced, [c for c in current if c["criterio_id"] not in ids]
 
 
-def _target(uow: UnitOfWork, container: Container, story: dict, kept: list[dict] | None = None) -> CriteriaTarget:
+def _target(uow: UnitOfWork, container: Container, story: dict, kept: list[dict] | None = None,
+            replacing: list[dict] | None = None) -> CriteriaTarget:
     evidences = evidence_chunks(uow.evidences.list_by_story(story["id"]))
     related = related_for(uow, container, story["projeto_id"], story, {c["id"] for c in evidences})
-    return CriteriaTarget(f"H{story['id']}", story, evidences, related, kept or [])
+    return CriteriaTarget(f"H{story['id']}", story, evidences, related, kept or [], replacing or [])
+
+
+def _only_replacements(outcome: CriteriaOutcome, kept: list[dict], limit: int) -> None:
+    """Regeneração individual: o modelo pode devolver um conjunto inteiro. Ficam só os novos que não repetem um
+    critério mantido, até ``limit`` (um substituto por critério escolhido)."""
+    fresh = [c for c in outcome.criteria
+             if all(similarity(c["criterio"], k["criterio"]) < DUPLICATE_THRESHOLD for k in kept)]
+    outcome.criteria = fresh[:limit]
 
 
 def _require_no_pending_proposal(uow: UnitOfWork, story: dict) -> None:
@@ -314,12 +326,14 @@ class CriteriaService:
         if approved:
             _require_no_pending_proposal(self.uow, story)
         replaced, kept = plan(story, scope, criterion_ids)
-        target = _target(self.uow, self.container, story, kept)
+        target = _target(self.uow, self.container, story, kept, replaced if criterion_ids else None)
         outcomes, failures = generate_criteria(
             self.container, [target], _project_analysis(self.uow, story["projeto_id"])
         )
         if failures:
             raise ExternalServiceError(f"Falha ao gerar critérios: {failures[0]['erro']}", {"falhas": failures})
+        if criterion_ids:
+            _only_replacements(outcomes[target.ref], kept, len(replaced))
         proposal_id = None
         if approved:
             proposal_id = propose_criteria(self.uow, story, outcomes[target.ref], kept, replaced)
