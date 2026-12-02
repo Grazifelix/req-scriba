@@ -1,6 +1,6 @@
 """Leitura tolerante e normalização das respostas JSON do LLM.
 
-Modelos locais (Llama 4 Scout, Qwen 3.5 4B) variam nomes de chaves, formatos de lista e valores. Estas funções
+Modelos locais (Qwen 3.8 27B, Qwen 3.5 4B) variam nomes de chaves, formatos de lista e valores. Estas funções
 convertem a saída para o contrato interno e descartam o que for inválido — nunca inventam dados.
 """
 

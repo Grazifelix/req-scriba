@@ -43,7 +43,7 @@ class Settings:
     llm_provider: str = field(default_factory=lambda: _env("LLM_PROVIDER", "ollama"))
     llm_base_url: str = field(default_factory=lambda: _env("LLM_BASE_URL", ""))
     llm_api_key: str = field(default_factory=lambda: _env("LLM_API_KEY", ""), repr=False)
-    llm_model: str = field(default_factory=lambda: _env("LLM_MODEL", "llama4:scout"))
+    llm_model: str = field(default_factory=lambda: _env("LLM_MODEL", "qwen3.8:27b"))
     llm_timeout: int = field(default_factory=lambda: _env_int("LLM_TIMEOUT", _env_int("OLLAMA_TIMEOUT", 900)))
     llm_temperature: float = field(default_factory=lambda: _env_float("LLM_TEMPERATURE", 0.1))
     llm_num_ctx: int = field(default_factory=lambda: _env_int("LLM_NUM_CTX", 16384))  # só no Ollama
