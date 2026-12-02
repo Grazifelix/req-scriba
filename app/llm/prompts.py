@@ -397,7 +397,15 @@ def individual_evaluation_prompt(story: dict[str, Any]) -> str:
     return f"""### TAREFA: AVALIACAO_QUS_INDIVIDUAL
 Avalie a História de Usuário abaixo segundo os 8 critérios individuais do framework QUS.
 Para cada critério responda "resultado" ("Atende", "Atenção" ou "Não atende"), "evidencia"
-(justificativa objetiva citando a história) e "acao" (correção sugerida ou "Nenhuma ação necessária").
+(o motivo do resultado) e "acao" (a correção sugerida ou "Nenhuma ação necessária").
+
+Escreva "evidencia" e "acao" para um usuário leigo:
+- Uma frase curta cada, com até 20 palavras.
+- Linguagem simples e direta: sem jargão, sem nome do critério, sem repetir a história inteira.
+- Cite só a palavra ou o trecho da história que causa o problema.
+Exemplo: {{"resultado": "Não atende", "evidencia": "Junta duas ações: cadastrar e editar.",
+"acao": "Divida em duas histórias, uma para cada ação."}}
+
 Liste também as "lacunas": informações necessárias que estão ausentes ou mal definidas (não as invente).
 
 Critérios:

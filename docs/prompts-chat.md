@@ -543,7 +543,15 @@ Avalia uma história pelos 8 critérios individuais do QUS.
 ```text
 ### TAREFA: AVALIACAO_QUS_INDIVIDUAL
 Avalie a História de Usuário abaixo segundo os 8 critérios individuais do framework QUS.
-Para cada critério responda "resultado" ("Atende", "Atenção" ou "Não atende"), "evidencia" (justificativa objetiva citando a história) e "acao" (correção sugerida ou "Nenhuma ação necessária").
+Para cada critério responda "resultado" ("Atende", "Atenção" ou "Não atende"), "evidencia" (o motivo do resultado) e "acao" (a correção sugerida ou "Nenhuma ação necessária").
+
+Escreva "evidencia" e "acao" para um usuário leigo:
+- Uma frase curta cada, com até 20 palavras.
+- Linguagem simples e direta: sem jargão, sem nome do critério, sem repetir a história inteira.
+- Cite só a palavra ou o trecho da história que causa o problema.
+Exemplo: {"resultado": "Não atende", "evidencia": "Junta duas ações: cadastrar e editar.",
+"acao": "Divida em duas histórias, uma para cada ação."}
+
 Liste também as "lacunas": informações necessárias que estão ausentes ou mal definidas (não as invente).
 
 Critérios:
@@ -624,6 +632,10 @@ reescrita dela que resolva todos os problemas encontrados.
 Avalie a HISTÓRIA ALVO em relação às DEMAIS HISTÓRIAS DO BACKLOG, apenas nos critérios abaixo. Para cada
 critério, responda "resultado" ("Atende", "Atenção" ou "Não atende") e "observacao" (cite os códigos das
 histórias relacionadas quando houver conflito, dependência ou lacuna).
+
+Escreva "observacao" para um usuário leigo: uma frase curta, com até 20 palavras, em linguagem simples, sem
+jargão e sem repetir o texto das histórias. Ex.: "Falta uma história para cadastrar o pedido; só há a de
+editar (US-004)." ou "Não há conflito com as demais histórias."
 
 Critérios:
 - conflict_free: Sem conflitos: não contradiz outra história do backlog. Se houver contradição, não atende: cite os
