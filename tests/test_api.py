@@ -315,5 +315,12 @@ def test_apply_rewrite_route_creates_split_stories(client):
     assert body["historia"]["funcionalidade"] == "lançar notas"
     assert [s["codigo"] for s in body["historias_criadas"]] == ["US-002"]
     assert len(body["historias_criadas"][0]["criterios_aceitacao"]) == 3
+    # aceitar a reescrita da IA não é edição manual: o histórico registra a sugestão da IA aceita pelo usuário
+    applied = body["historia"]["versoes"][-1]
+    created = body["historias_criadas"][0]["versoes"][0]
+    for version in (applied, created):
+        assert version["origem_alteracao"] == "reescrita_ia_aceita" and version["originada_por_ia"] is True
+        assert version["tipo_alteracao"] == "automatica"
+        assert version["origem_alteracao_rotulo"] == "Sugestão da IA aceita pelo usuário"
     assert_error(client.post(f"{API}/historias/{story['id']}/aplicar-reescrita", json={"historia": "livre"}),
                  422, "validacao")

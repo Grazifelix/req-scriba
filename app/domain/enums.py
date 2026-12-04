@@ -89,6 +89,7 @@ class ChangeOrigin(LabeledEnum):
     AI_SUGGESTION = "sugestao_ia"
     AI_SUGGESTION_EDITED = "sugestao_ia_editada"
     AI_CRITERIA = "geracao_criterios_ia"
+    AI_REWRITE_ACCEPTED = "reescrita_ia_aceita"
 
 
 class AnalysisItemType(LabeledEnum):
@@ -153,6 +154,7 @@ LABELS: dict[Enum, str] = {
     ChangeOrigin.AI_SUGGESTION: "Sugestão da IA aplicada",
     ChangeOrigin.AI_SUGGESTION_EDITED: "Sugestão da IA editada e aplicada",
     ChangeOrigin.AI_CRITERIA: "Critérios de aceitação gerados pela IA",
+    ChangeOrigin.AI_REWRITE_ACCEPTED: "Sugestão da IA aceita pelo usuário",
     AnalysisItemType.PARTICIPANT: "Participante da reunião",
     AnalysisItemType.USER: "Usuário do sistema",
     AnalysisItemType.BUSINESS_REQUIREMENT: "Requisito de negócio",

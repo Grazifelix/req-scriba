@@ -162,7 +162,9 @@ def test_apply_rewrite_splits_story_and_copies_evidence(container, project_id, a
     assert original["versao_atual"] == 2 and original["funcionalidade"] == "emitir o boletim da turma"
     assert original["beneficio"] == "acompanhar o desempenho"
     assert created["funcionalidade"] == "exportar o boletim em PDF" and created["versao_atual"] == 1
-    assert created["origem"] == "manual" and created["status"] == "em_revisao"
+    assert created["origem"] == "ia" and created["status"] == "em_revisao"
+    assert original["versoes"][-1]["origem_alteracao"] == "reescrita_ia_aceita"
+    assert original["versoes"][-1]["responsavel"] == "ana"
     assert created["codigo"] == "US-003"
     assert [e["trecho"] for e in created["fontes_audio"]] == [e["trecho"] for e in original["fontes_audio"]]
     assert created["fontes_audio"][0]["origem"] == original["fontes_audio"][0]["origem"]

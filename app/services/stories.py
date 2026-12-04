@@ -228,7 +228,8 @@ class StoryService:
     def apply_rewrite(self, story_id: int, text: str, author: str) -> dict:
         """Aplica a reescrita da avaliação. Se ela divide a história ("H1: …; H2: …"), a primeira parte
         substitui a história atual e as demais viram histórias novas com as mesmas evidências. Na divisão,
-        o LLM escreve critérios de aceitação próprios para cada parte."""
+        o LLM escreve critérios de aceitação próprios para cada parte. A versão fica registrada como sugestão da
+        IA aceita pelo usuário (não como edição manual); o responsável é quem aceitou."""
         story = require_story(self.uow, story_id)
         texts = story_format.split_story_texts(text)
         parsed = [_parse_or_fail(part) for part in texts]
@@ -239,12 +240,12 @@ class StoryService:
             if not parsed[0]["criterios_aceitacao"]:
                 del parsed[0]["criterios_aceitacao"]  # sem base para novos: a original mantém os atuais
         if apply_content_change(self.uow, story, parsed[0]):
-            create_version(self.uow, story_id, ChangeType.MANUAL, ChangeOrigin.MANUAL_EDIT, author)
+            create_version(self.uow, story_id, ChangeType.AUTOMATIC, ChangeOrigin.AI_REWRITE_ACCEPTED, author)
         created = [
             create_story_record(
                 self.uow, story["projeto_id"],
                 {**fields, "informacoes_ausentes": [] if fields["criterios_aceitacao"] else [MISSING_CRITERIA]},
-                origin="manual", change_type=ChangeType.MANUAL, change_origin=ChangeOrigin.MANUAL_CREATION,
+                origin="ia", change_type=ChangeType.AUTOMATIC, change_origin=ChangeOrigin.AI_REWRITE_ACCEPTED,
                 author=author, evidence_specs=evidences,
             )
             for fields in parsed[1:]
