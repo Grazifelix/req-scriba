@@ -125,7 +125,7 @@ criado_em, atualizado_em.
 
 ### 3.7 `versoes_historia`
 id, historia_id, numero, tipo_alteracao (`manual|automatica`), origem_alteracao
-(`criacao_manual|geracao_ia|edicao_manual|sugestao_ia|sugestao_ia_editada`), conteudo (JSON snapshot:
+(`criacao_manual|geracao_ia|edicao_manual|sugestao_ia|sugestao_ia_editada|geracao_criterios_ia|reescrita_ia_aceita`), conteudo (JSON snapshot:
 titulo, perfil, funcionalidade, beneficio, historia, criterios_aceitacao), evidencia_ids (JSON),
 responsavel, sugestao_atualizacao_id, observacao, criado_em. `UNIQUE(historia_id, numero)`.
 

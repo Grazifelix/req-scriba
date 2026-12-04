@@ -76,7 +76,8 @@ def update_story(historia_id: int, body: StoryUpdate, service: StoryService = De
 
 @router.post("/historias/{historia_id}/aplicar-reescrita", response_model=RewriteResult,
              summary="Aplicar a reescrita sugerida pela avaliação",
-             description="Cria uma nova versão manual da história. Se a reescrita dividir a história "
+             description="Cria uma nova versão da história com origem `reescrita_ia_aceita` (sugestão da IA "
+                         "aceita pelo usuário). Se a reescrita dividir a história "
                          "('H1: …; H2: …'), a primeira parte substitui a atual e cada parte seguinte vira uma "
                          "história nova, em revisão, com as mesmas evidências da original. Na divisão, o LLM "
                          "escreve critérios de aceitação próprios para cada parte (falha do LLM → 502, nada é gravado).")

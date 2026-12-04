@@ -140,7 +140,7 @@ def version(v: dict) -> dict:
         "origem_alteracao": v["origem_alteracao"], "origem_alteracao_rotulo": label_of(ChangeOrigin, v["origem_alteracao"]),
         "originada_por_ia": v["origem_alteracao"] in (
             ChangeOrigin.AI_GENERATION.value, ChangeOrigin.AI_SUGGESTION.value, ChangeOrigin.AI_SUGGESTION_EDITED.value,
-            ChangeOrigin.AI_CRITERIA.value),
+            ChangeOrigin.AI_CRITERIA.value, ChangeOrigin.AI_REWRITE_ACCEPTED.value),
         "historia": content.get("historia"), "conteudo": content, "evidencia_ids": v["evidencia_ids"],
         "criterio_ids": v.get("criterio_ids") or [], "fontes": v.get("fontes") or [],
         "status_historia": v.get("status_historia"),
