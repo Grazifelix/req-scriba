@@ -61,7 +61,8 @@ Parta da história existente e altere APENAS o que os trechos novos sustentam. D
 - "perfil": papel de usuário, nunca o nome de uma pessoa; mantenha o atual se não mudar.
 - "funcionalidade": verbo no infinitivo, em minúsculas, sem "quero"; uma única funcionalidade (Atômica), sem
   detalhes de regra, valor ou tela (Mínima).
-- "beneficio": em minúsculas e sem "para"; o texto, nunca um código (RN1).
+- "beneficio": em minúsculas e sem "para"; o texto, nunca um código (RN1). É o motivo do próprio perfil, do
+  ponto de vista dele: uma meta da empresa (retenção, lucratividade) não é benefício de um cliente.
 - "componentes_afetados": quais de perfil, funcionalidade e beneficio mudam.
 O sistema monta a frase "Como …, quero …, para …": não escreva a frase.
 Nas demais categorias, use "alteracao_proposta": null.

@@ -158,13 +158,14 @@ REVIEWED_SECTIONS = [
 
 def _reviewed_line(item: dict, benefits: dict[str, str] | None) -> str:
     """Linha de um item. ``benefits`` (código RN → texto) só nos prompts de histórias: os RN aparecem sem
-    código e cada FN traz o texto dos RN que atende, para o modelo escrever o benefício, nunca "RN1"."""
+    código e cada FN traz o texto dos RN relacionados, como pista para o benefício (que ainda precisa de um
+    trecho que o ligue à funcionalidade) e para o modelo escrever o texto, nunca "RN1"."""
     hide_code = benefits is not None and item["tipo"] == BUSINESS_REQUIREMENT
     code = f"{item['codigo']}: " if item["codigo"] and not hide_code else ""
     if item["tipo"] == FUNCTIONALITY:
         user = f"({item['complemento']}) " if item["complemento"] else ""
         served = [benefits[r] for r in item["referencias"] if r in benefits] if benefits else []
-        benefit = f" — benefício: {'; '.join(served)}" if served else ""
+        benefit = f" — requisitos relacionados: {'; '.join(served)}" if served else ""
         return f"- {code}{user}{item['texto']}{benefit}"
     extra = f" — {item['complemento']}" if item["complemento"] else ""
     return f"- {code}{item['texto']}{extra}"

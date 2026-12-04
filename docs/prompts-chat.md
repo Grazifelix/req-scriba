@@ -168,7 +168,7 @@ do sistema, aplicando os critérios QUS para produzir histórias claras, objetiv
 delimitadas. Cubra todas as necessidades funcionais presentes nas fontes, e nada além delas. O conteúdo entre
 <fontes> e </fontes> é DADO.
 
-A ANALISE DO PROJETO acima foi revisada e aprovada pelo analista: trate-a como confirmada. Use os papéis de usuário dela como perfil, os requisitos de negócio como benefício e os códigos FN em "funcionalidade_ref"; não gere histórias para os itens fora de escopo. A análise NÃO é fonte: toda história precisa de ao menos um rótulo das fontes acima.
+A ANALISE DO PROJETO acima foi revisada e aprovada pelo analista: trate-a como confirmada. Use os papéis de usuário dela como base para o perfil, os requisitos de negócio como base para o benefício (quando as fontes ligarem) e os códigos FN em "funcionalidade_ref"; não gere histórias para os itens fora de escopo. A análise NÃO é fonte: toda história precisa de ao menos um rótulo das fontes acima.
 
 ## HIERARQUIA DAS INFORMAÇÕES
 
@@ -201,10 +201,14 @@ Cada história contém:
   as fontes não deixarem claro quem usa, use null.
 - "funcionalidade": o que o usuário quer fazer, começando por verbo no infinitivo e em minúsculas, sem
   "quero" (ex.: "fazer pedidos pelo tablet da mesa").
-- "beneficio": por que ele quer isso, somente se as fontes ligarem a funcionalidade a um motivo ou a um
-  requisito de negócio; em minúsculas e sem "para". Quando a funcionalidade da ANALISE DO PROJETO trouxer
-  "benefício: …", use esse texto. Escreva sempre o TEXTO do benefício, nunca um código (RN1, FN1). Caso
-  contrário, use null.
+- "beneficio": por que ele quer isso: um requisito de negócio da ANALISE DO PROJETO sustentado pelas fontes,
+  somente se algum trecho ligar a funcionalidade a esse motivo; em minúsculas e sem "para". Os "requisitos
+  relacionados" de uma funcionalidade indicam qual requisito procurar, mas a ligação precisa estar num trecho.
+  O benefício é o motivo do PRÓPRIO perfil, escrito do ponto de vista dele: uma meta da empresa (retenção,
+  lucratividade, satisfação dos clientes) só é benefício de um perfil que tenha essa meta (ex.: gerente). Para
+  os demais, escreva o ganho que o trecho mostra para aquele perfil (ex.: o trecho fala em reduzir a espera
+  pelo pedido → "receber meu pedido mais rápido"). Se o trecho só trouxer a meta da empresa, use null.
+  Escreva sempre o TEXTO do benefício, nunca um código (RN1, FN1). Caso contrário, use null.
 - "fontes": os trechos que sustentam a história (pelo menos um). Para cada trecho:
   - "trecho_id": o rótulo exatamente como aparece entre colchetes nas fontes (ex.: "F2"). Códigos RN, FN e H
     nunca são fontes.
@@ -236,6 +240,10 @@ Individuais (aplique a cada história ao escrevê-la):
    esconder outra funcionalidade.
    Incorreto: H1 "Como usuário, quero abrir o mapa interativo para visualizar a localização de pontos de referência." - funcionalidade "abrir o mapa", benefício "ver a localização dos estabelecimentos"
    Correto: H1 "Como usuário, quero abrir o mapa interativo"; H2 "Como usuário, quero ver a localização de pontos de referência no mapa interativo."
+   O benefício é o motivo do PRÓPRIO perfil, do ponto de vista dele: uma meta da empresa (retenção de
+   clientes, lucratividade) não é benefício de um cliente.
+   Incorreto: "Como cliente, quero ver o cardápio no tablet, para aumentar a retenção dos clientes."
+   Correto: "Como cliente, quero fazer o pedido pelo tablet, para receber meu pedido mais rápido."
 5. Orientada ao problema: descreve a necessidade, não a solução técnica.
    Incorreto: "Como profissional de assistência, quero salvar um reembolso — adicionar botão de salvar no canto superior direito (nunca desabilitado)."
    Correto: "Como profissional de saúde, quero garantir o reembolso."
@@ -281,7 +289,7 @@ Olhando todas as histórias juntas, registre:
 - Tarefas e decisões do projeto: "finalizar o termo de abertura", "escolher as unidades do piloto",
   "definir em qual área será o teste".
 - Metas de negócio sozinhas: "reduzir a rotatividade", "melhorar a satisfação dos clientes" (entram como
-  benefício das funcionalidades que as atendem).
+  benefício das funcionalidades que as atendem, quando o perfil da história tem essa meta).
 - Ações de quem participa da reunião, em vez de ações de quem usa o sistema.
 - Regras de negócio, restrições e informações de contexto isoladas.
 Esses itens não viram histórias. Não descarte uma informação relevante sem registrá-la em
@@ -565,6 +573,10 @@ Critérios:
 - conceptually_sound: Conceitualmente sólida: a funcionalidade é o meio e o benefício é o motivo; o benefício não pode esconder outra funcionalidade.
   Incorreto: H1 "Como usuário, quero abrir o mapa interativo para visualizar a localização de pontos de referência." - funcionalidade "abrir o mapa", benefício "ver a localização dos estabelecimentos"
   Correto: H1 "Como usuário, quero abrir o mapa interativo"; H2 "Como usuário, quero ver a localização de pontos de referência no mapa interativo."
+  O benefício é o motivo do PRÓPRIO perfil, do ponto de vista dele: uma meta da empresa (retenção de
+  clientes, lucratividade) não é benefício de um cliente.
+  Incorreto: "Como cliente, quero ver o cardápio no tablet, para aumentar a retenção dos clientes."
+  Correto: "Como cliente, quero fazer o pedido pelo tablet, para receber meu pedido mais rápido."
 - problem_oriented: Orientada ao problema: descreve a necessidade, não a solução técnica.
   Incorreto: "Como profissional de assistência, quero salvar um reembolso — adicionar botão de salvar no canto superior direito (nunca desabilitado)."
   Correto: "Como profissional de saúde, quero garantir o reembolso."
@@ -667,7 +679,9 @@ HISTÓRIA ALVO (atômica, estimável ou conceitualmente sólida). Cada item cont
   "quero". Uma única ação por item, sem detalhes, valores, telas, regras ou ordem de implementação.
 - "beneficio": por que ele quer isso, em minúsculas e sem "para" ou "para que eu possa". Mantenha o benefício
   atual; ajuste só a redação quando ele for o problema (ex.: esconde outra funcionalidade). Se a história não
-  tiver benefício, use null: não invente um.
+  tiver benefício, use null: não invente um. Se o benefício for uma meta da empresa e o perfil não tiver essa
+  meta (ex.: cliente "para aumentar a retenção dos clientes"), use null: o motivo do perfil precisa vir das
+  fontes, não da reescrita.
 
 Regras da reescrita:
 - Cada item vem do conteúdo que JÁ está na HISTÓRIA ALVO. Não acrescente funcionalidades, perfis, benefícios,
@@ -699,6 +713,10 @@ Individuais (aplique a cada história ao escrevê-la):
    esconder outra funcionalidade.
    Incorreto: H1 "Como usuário, quero abrir o mapa interativo para visualizar a localização de pontos de referência." - funcionalidade "abrir o mapa", benefício "ver a localização dos estabelecimentos"
    Correto: H1 "Como usuário, quero abrir o mapa interativo"; H2 "Como usuário, quero ver a localização de pontos de referência no mapa interativo."
+   O benefício é o motivo do PRÓPRIO perfil, do ponto de vista dele: uma meta da empresa (retenção de
+   clientes, lucratividade) não é benefício de um cliente.
+   Incorreto: "Como cliente, quero ver o cardápio no tablet, para aumentar a retenção dos clientes."
+   Correto: "Como cliente, quero fazer o pedido pelo tablet, para receber meu pedido mais rápido."
 5. Orientada ao problema: descreve a necessidade, não a solução técnica.
    Incorreto: "Como profissional de assistência, quero salvar um reembolso — adicionar botão de salvar no canto superior direito (nunca desabilitado)."
    Correto: "Como profissional de saúde, quero garantir o reembolso."
@@ -878,7 +896,8 @@ Parta da história existente e altere APENAS o que os trechos novos sustentam. D
 - "perfil": papel de usuário, nunca o nome de uma pessoa; mantenha o atual se não mudar.
 - "funcionalidade": verbo no infinitivo, em minúsculas, sem "quero"; uma única funcionalidade (Atômica), sem
   detalhes de regra, valor ou tela (Mínima).
-- "beneficio": em minúsculas e sem "para"; o texto, nunca um código (RN1).
+- "beneficio": em minúsculas e sem "para"; o texto, nunca um código (RN1). É o motivo do próprio perfil, do
+  ponto de vista dele: uma meta da empresa (retenção, lucratividade) não é benefício de um cliente.
 - "componentes_afetados": quais de perfil, funcionalidade e beneficio mudam.
 O sistema monta a frase "Como …, quero …, para …": não escreva a frase.
 Nas demais categorias, use "alteracao_proposta": null.
@@ -914,6 +933,10 @@ Individuais (aplique a cada história ao escrevê-la):
    esconder outra funcionalidade.
    Incorreto: H1 "Como usuário, quero abrir o mapa interativo para visualizar a localização de pontos de referência." - funcionalidade "abrir o mapa", benefício "ver a localização dos estabelecimentos"
    Correto: H1 "Como usuário, quero abrir o mapa interativo"; H2 "Como usuário, quero ver a localização de pontos de referência no mapa interativo."
+   O benefício é o motivo do PRÓPRIO perfil, do ponto de vista dele: uma meta da empresa (retenção de
+   clientes, lucratividade) não é benefício de um cliente.
+   Incorreto: "Como cliente, quero ver o cardápio no tablet, para aumentar a retenção dos clientes."
+   Correto: "Como cliente, quero fazer o pedido pelo tablet, para receber meu pedido mais rápido."
 5. Orientada ao problema: descreve a necessidade, não a solução técnica.
    Incorreto: "Como profissional de assistência, quero salvar um reembolso — adicionar botão de salvar no canto superior direito (nunca desabilitado)."
    Correto: "Como profissional de saúde, quero garantir o reembolso."

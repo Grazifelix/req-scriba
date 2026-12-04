@@ -47,7 +47,9 @@ HISTÓRIA ALVO (atômica, estimável ou conceitualmente sólida). Cada item cont
   "quero". Uma única ação por item, sem detalhes, valores, telas, regras ou ordem de implementação.
 - "beneficio": por que ele quer isso, em minúsculas e sem "para" ou "para que eu possa". Mantenha o benefício
   atual; ajuste só a redação quando ele for o problema (ex.: esconde outra funcionalidade). Se a história não
-  tiver benefício, use null: não invente um.
+  tiver benefício, use null: não invente um. Se o benefício for uma meta da empresa e o perfil não tiver essa
+  meta (ex.: cliente "para aumentar a retenção dos clientes"), use null: o motivo do perfil precisa vir das
+  fontes, não da reescrita.
 
 Regras da reescrita:
 - Cada item vem do conteúdo que JÁ está na HISTÓRIA ALVO. Não acrescente funcionalidades, perfis, benefícios,
