@@ -15,6 +15,7 @@ from typing import Any
 from app.core.container import Container
 from app.core.errors import AppError
 from app.db.unit_of_work import UnitOfWork
+from app.integrations.llm import StreamListener
 from app.domain.enums import JobStatus, JobType
 from app.llm import parsing, prompts
 from app.services import presenters
@@ -23,6 +24,7 @@ from app.services.candidates import labeled_sources
 from app.services.context import MeetingContext, build_context
 from app.services.generation import batch_budget, fits_in_one_call, source_chunks
 from app.services.jobs import JobService, validate_sources
+from app.services.preview import AnalysisPreviewListener, JobProgress
 from app.services.retrieval import group_by_chars
 
 logger = logging.getLogger(__name__)
@@ -41,12 +43,14 @@ def start_source_analysis(
 
 def analyze_batch(
     container: Container, batch: list[dict], context: MeetingContext | None, previous_text: str | None,
-    complete: bool,
+    complete: bool, listener: StreamListener | None = None,
 ) -> tuple[dict[str, Any], dict[str, list[dict]]]:
-    """Chama o LLM de análise para um lote. Retorna (análise normalizada, rótulo → trechos)."""
+    """Chama o LLM de análise para um lote. Retorna (análise normalizada, rótulo → trechos).
+
+    ``listener``: recebe a resposta enquanto o modelo a escreve (prévia dos itens no job)."""
     blocks, sources, context_text = labeled_sources(batch, context)
     prompt = prompts.analysis_prompt(blocks, context_text, previous_text, complete)
-    raw = container.llm.generate_json(prompts.SYSTEM, prompt)
+    raw = container.llm.generate_json(prompts.SYSTEM, prompt, listener=listener)
     return parsing.normalize_analysis_result(raw, set(sources)), sources
 
 
@@ -79,9 +83,11 @@ def run_source_analysis(container: Container, job_id: str) -> None:
         if previous:
             builder.seed(previous, previous_items)
         failures = []
+        progress = JobProgress(container, job_id, preview_key="itens")
         for index, batch in enumerate(batches, start=1):
             try:
-                analysis, sources = analyze_batch(container, batch, context, previous_text, len(batches) == 1)
+                listener = AnalysisPreviewListener(progress, index)
+                analysis, sources = analyze_batch(container, batch, context, previous_text, len(batches) == 1, listener)
             except AppError as exc:
                 logger.warning("Lote %d do job %s falhou: %s", index, job_id, exc.message)
                 failures.append({"lote": index, "erro": exc.message})

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from app.core.container import Container
 from app.domain.text import contains_normalized, similarity
 from app.domain.traceability import CITATION_NOT_FOUND_IN, INVALID_REFERENCE
+from app.integrations.llm import StreamListener
 from app.llm import parsing, prompts
 from app.services.evidence import specs_for_entries
 from app.services.retrieval import label_chunks
@@ -94,13 +95,15 @@ def extract_batch_result(
     context: MeetingContext | None = None,
     analysis_text: str | None = None,
     complete: bool = False,
+    listener: StreamListener | None = None,
 ) -> dict:
-    """Como ``extract_batch``, devolvendo também as lacunas de conjunto e a cobertura funcional do lote."""
+    """Como ``extract_batch``, devolvendo também as lacunas de conjunto e a cobertura funcional do lote.
+
+    ``listener``: recebe a resposta enquanto o modelo a escreve (prévia das histórias no job)."""
     blocks, sources, context_text = labeled_sources(batch, context)
     prompt = prompts.story_generation_prompt(blocks, context_text, analysis_text, complete)
-    result = parsing.normalize_extraction_result(
-        container.llm.generate_json(prompts.SYSTEM, prompt, schema=prompts.STORY_SCHEMA), set(sources)
-    )
+    raw = container.llm.generate_json(prompts.SYSTEM, prompt, schema=prompts.STORY_SCHEMA, listener=listener)
+    result = parsing.normalize_extraction_result(raw, set(sources))
     stories = result["historias"]
     _apply_set_gaps(stories, result["lacunas"])
     for story in stories:

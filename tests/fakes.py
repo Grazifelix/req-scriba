@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from typing import Any, Callable
@@ -180,16 +181,26 @@ class FakeLLM:
             "CRITERIOS_DIVISAO": default_split_criteria,
         }
         self.calls: list[tuple[str, str]] = []
+        self.streamed: list[str] = []  # tarefas chamadas com listener (streaming)
         self.schemas: dict[str, dict[str, Any] | None] = {}
         self.fail = False
 
-    def generate_json(self, system: str, prompt: str, schema: dict[str, Any] | None = None) -> dict[str, Any]:
+    def generate_json(
+        self, system: str, prompt: str, schema: dict[str, Any] | None = None, listener: Any = None
+    ) -> dict[str, Any]:
         task = re.search(r"### TAREFA: (\w+)", prompt).group(1)
         self.calls.append((task, prompt))
         self.schemas[task] = schema
         if self.fail:
             raise ExternalServiceError("LLM indisponível (simulado).")
-        return self.handlers[task](prompt)
+        result = self.handlers[task](prompt)
+        if listener is not None:  # simula o streaming: a resposta chega em pedaços, como no Ollama
+            self.streamed.append(task)
+            listener.reset()
+            text = json.dumps(result, ensure_ascii=False)
+            for start in range(0, len(text), 5):
+                listener.feed(text[start:start + 5])
+        return result
 
     def health(self) -> dict[str, Any]:
         return {"status": "ok", "provedor": "fake", "modelo": "fake"}

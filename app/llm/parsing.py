@@ -262,7 +262,7 @@ _ITEM_FIELDS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
 }
 
 
-def _analysis_item(kind: str, raw: Any, valid_labels: set[str]) -> dict[str, Any] | None:
+def analysis_item(kind: str, raw: Any, valid_labels: set[str]) -> dict[str, Any] | None:
     text_keys, extra_keys = _ITEM_FIELDS[kind]
     if isinstance(raw, dict):
         text = _text(_pick(raw, *text_keys), 500)
@@ -288,7 +288,7 @@ def normalize_analysis(data: Any, valid_labels: set[str]) -> dict[str, Any]:
     items = []
     for kind, names in ANALYSIS_ITEM_TYPES.items():
         for raw in _as_list(_pick(data, *names))[:MAX_ANALYSIS_ITEMS]:
-            item = _analysis_item(kind, raw, valid_labels)
+            item = analysis_item(kind, raw, valid_labels)
             if item:
                 items.append(item)
     return {"sistema": _paragraphs(_pick(data, "sistema", "system", "produto", "solucao"), 2000), "itens": items}

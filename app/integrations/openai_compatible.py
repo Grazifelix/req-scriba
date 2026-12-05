@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from typing import Any
@@ -9,7 +10,7 @@ from typing import Any
 import requests
 
 from app.core.errors import ExternalServiceError
-from app.integrations.llm import check_model, generate_json_with_retry, post_json
+from app.integrations.llm import StreamListener, check_model, generate_json_with_retry, post_json, stream_lines
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +47,10 @@ class OpenAICompatibleClient:
         )
 
     # -- LLM -----------------------------------------------------------------
-    def _chat(self, messages: list[dict[str, str]], schema: dict[str, Any] | None = None) -> str:
+    def _chat(
+        self, messages: list[dict[str, str]], schema: dict[str, Any] | None = None,
+        listener: StreamListener | None = None,
+    ) -> str:
         response_format: dict[str, Any] = {"type": "json_object"}
         if schema and self.structured_output:
             name = str(schema.get("title") or "resposta").lower()
@@ -58,6 +62,10 @@ class OpenAICompatibleClient:
             "response_format": response_format,
         }
         started = time.perf_counter()
+        if listener is not None:
+            content = self._stream("/chat/completions", {**payload, "stream": True}, listener)
+            logger.info("LLM %s respondeu em %.1fs (streaming)", self.model, time.perf_counter() - started)
+            return content
         data = self._post("/chat/completions", payload)
         logger.info("LLM %s respondeu em %.1fs", self.model, time.perf_counter() - started)
         try:
@@ -65,8 +73,32 @@ class OpenAICompatibleClient:
         except (KeyError, IndexError, TypeError) as exc:
             raise ExternalServiceError(f"Resposta de chat inválida do {PROVIDER_LABEL}.") from exc
 
-    def generate_json(self, system: str, prompt: str, schema: dict[str, Any] | None = None) -> dict[str, Any]:
-        return generate_json_with_retry(self._chat, system, prompt, schema)
+    def _stream(self, path: str, payload: dict[str, Any], listener: StreamListener) -> str:
+        """Resposta em Server-Sent Events: linhas ``data: {...}`` com o trecho em ``choices[0].delta.content``,
+        até ``data: [DONE]``."""
+        parts: list[str] = []
+        url = f"{self.base_url}{path}"
+        for line in stream_lines(self.session, url, payload, self.timeout, PROVIDER_LABEL, secret=self.api_key):
+            if not line.startswith("data:"):
+                continue  # comentários e outros campos do SSE
+            data = line[len("data:"):].strip()
+            if data == "[DONE]":
+                break
+            try:
+                choices = json.loads(data).get("choices") or []  # o último evento pode vir sem choices (uso)
+                chunk = ((choices[0].get("delta") or {}).get("content") or "") if choices else ""
+            except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+                raise ExternalServiceError(f"Resposta em streaming inválida do {PROVIDER_LABEL}.") from exc
+            if chunk:
+                parts.append(chunk)
+                listener.feed(chunk)
+        return "".join(parts)
+
+    def generate_json(
+        self, system: str, prompt: str, schema: dict[str, Any] | None = None,
+        listener: StreamListener | None = None,
+    ) -> dict[str, Any]:
+        return generate_json_with_retry(self._chat, system, prompt, schema, listener)
 
     # -- Embeddings ----------------------------------------------------------
     def embed(self, texts: list[str]) -> list[list[float]]:

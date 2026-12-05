@@ -18,7 +18,6 @@ from typing import Any
 
 from app.core.container import Container
 from app.core.errors import AppError
-from app.core.time import utc_now_iso
 from app.db.unit_of_work import UnitOfWork
 from app.domain.enums import ChangeOrigin, ChangeType, JobStatus, JobType, SourceType
 from app.domain.text import similarity
@@ -33,6 +32,7 @@ from app.services.criteria import (
 )
 from app.services.evidence_audit import audit_and_save
 from app.services.pipeline import StageLog
+from app.services.preview import JobProgress, StoryPreviewListener
 from app.services.consolidation import consolidate
 from app.services.context import MeetingContext
 from app.services.indexing import source_key
@@ -127,15 +127,18 @@ def drop_existing(candidates: list[dict], existing: list[dict]) -> tuple[list[di
 
 def _extract_all(
     container: Container, job_id: str, batches: list[list[dict]], analysis: str | None, fn_codes: set[str],
+    progress: JobProgress | None = None,
 ) -> tuple[list[dict], list[dict], list[dict]]:
     """GERACAO_US_QUS em cada lote. Retorna (candidatas, falhas por lote, cobertura funcional declarada).
 
-    As candidatas guardam o código FN da análise que citaram (só códigos existentes)."""
+    As candidatas guardam o código FN da análise que citaram (só códigos existentes). Com ``progress``, cada
+    história vai para a prévia do job assim que o modelo termina de escrevê-la."""
     candidates, failures, coverage = [], [], []
     complete = len(batches) == 1
     for index, batch in enumerate(batches, start=1):
         try:
-            extracted = extract_batch_result(container, batch, None, analysis, complete)
+            listener = StoryPreviewListener(progress, index) if progress else None
+            extracted = extract_batch_result(container, batch, None, analysis, complete, listener)
         except AppError as exc:
             logger.warning("Lote %d do job %s falhou: %s", index, job_id, exc.message)
             failures.append({"lote": index, "erro": exc.message})
@@ -266,14 +269,15 @@ def run_generation(container: Container, job_id: str) -> None:
             return
         JobService(uow).mark(job_id, JobStatus.PROCESSING)
     params, project_id = job["parametros"], job["projeto_id"]
-    stages = StageLog(on_update=lambda current: _progress(container, job_id, current))
+    progress = JobProgress(container, job_id)
+    stages = StageLog(on_update=progress.set_stages)
     try:
         with stages.run("preparacao") as stage:
             batches, existing, (analysis, text, fn_codes) = _prepare(container, project_id, params)
             single = len(batches) == 1
             stage.update(lotes=len(batches), modo="chamada_unica" if single else "lotes")
         with stages.run("geracao_us") as stage:
-            candidates, failures, coverage = _extract_all(container, job_id, batches, text, fn_codes)
+            candidates, failures, coverage = _extract_all(container, job_id, batches, text, fn_codes, progress)
             stage.update(candidatas=len(candidates), lotes_com_erro=len(failures))
         with stages.run("consolidacao_us") as stage:
             candidates, consolidation = deduplicate(candidates), None
@@ -311,11 +315,6 @@ def run_generation(container: Container, job_id: str) -> None:
         logger.exception("Falha inesperada no job %s", job_id)
         _fail(container, job_id, f"Erro inesperado: {type(exc).__name__}", {"etapas": stages.stages})
 
-
-def _progress(container: Container, job_id: str, stages: list[dict]) -> None:
-    """Grava as etapas no resultado do job em andamento, para a interface mostrar a etapa atual."""
-    with container.uow() as uow:
-        uow.jobs.update(job_id, {"resultado": {"etapas": stages}, "atualizado_em": utc_now_iso()})
 
 
 def _fail(container: Container, job_id: str, message: str, result: dict | None) -> None:
