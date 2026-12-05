@@ -138,13 +138,21 @@ IMPACT_SCHEMA = load_schema(IMPACT_SOURCES)
 SET_EVALUATION_SCHEMA = load_schema(SET_EVALUATION)
 
 
-def prompt_versions() -> dict[str, str]:
-    """Versões dos prompts em arquivo, registradas no resultado dos jobs (comparação entre execuções)."""
-    names = {"GERACAO_US_QUS": STORY_GENERATION, "GERACAO_CRITERIOS_ACEITACAO": CRITERIA_GENERATION,
-             "VALIDACAO_EVIDENCIAS": EVIDENCE_AUDIT, "ANALISE_IMPACTO_FONTES": IMPACT_SOURCES,
-             "AVALIACAO_QUS_CONJUNTO": SET_EVALUATION,
-             "QUS_INDIVIDUAL": "_qus_individual", "QUS_CONJUNTO": "_qus_conjunto"}
-    return {"geral": PROMPT_VERSION, **{task: template_version(name) for task, name in names.items()}}
+# Chave dos prompts escritos em código (sem template próprio), versionados juntos por PROMPT_VERSION.
+CODE_PROMPTS = "geral"
+TEMPLATE_PROMPTS = {
+    "GERACAO_US_QUS": STORY_GENERATION, "GERACAO_CRITERIOS_ACEITACAO": CRITERIA_GENERATION,
+    "VALIDACAO_EVIDENCIAS": EVIDENCE_AUDIT, "ANALISE_IMPACTO_FONTES": IMPACT_SOURCES,
+    "AVALIACAO_QUS_CONJUNTO": SET_EVALUATION, "QUS_INDIVIDUAL": "_qus_individual", "QUS_CONJUNTO": "_qus_conjunto",
+}
+
+
+def prompt_versions(*names: str) -> dict[str, str]:
+    """Versões dos prompts (``{tarefa: versao}``), registradas nos jobs e nos eventos de uso.
+
+    ``names``: chaves de ``TEMPLATE_PROMPTS`` ou ``CODE_PROMPTS``; sem nenhuma, devolve todas."""
+    versions = {CODE_PROMPTS: PROMPT_VERSION, **{task: template_version(n) for task, n in TEMPLATE_PROMPTS.items()}}
+    return {k: versions[k] for k in names} if names else versions
 
 
 def _scope_text(complete: bool) -> str:

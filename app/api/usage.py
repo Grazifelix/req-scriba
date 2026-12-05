@@ -23,12 +23,23 @@ from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.time import utc_now_iso
+from app.llm.prompts import CODE_PROMPTS
 from app.services import usage
 
 logger = logging.getLogger(__name__)
 
 RECORDED_METHODS = {"POST", "PATCH", "DELETE"}
 MAX_BODY_BYTES = 64 * 1024  # só respostas pequenas são lidas (códigos de erro, jobs, id do projeto criado)
+
+# Rotas síncronas que chamam o LLM → prompts usados (chaves de ``prompts.prompt_versions``). Moldes sem o prefixo.
+LLM_ROUTE_PROMPTS: dict[tuple[str, str], tuple[str, ...]] = {
+    ("POST", "/historias/{historia_id}/criterios/gerar"): ("GERACAO_CRITERIOS_ACEITACAO",),
+    ("POST", "/historias/{historia_id}/auditoria-evidencias"): ("VALIDACAO_EVIDENCIAS",),
+    ("POST", "/historias/{historia_id}/avaliar"): (CODE_PROMPTS, "AVALIACAO_QUS_CONJUNTO", "QUS_INDIVIDUAL"),
+    ("POST", "/historias/{historia_id}/perguntas/gerar"): (CODE_PROMPTS,),
+    # só a divisão da história chama o LLM (critérios de cada parte)
+    ("POST", "/historias/{historia_id}/aplicar-reescrita"): (CODE_PROMPTS,),
+}
 
 
 def remember_user(request: Request, user: dict) -> None:
@@ -139,6 +150,9 @@ class UsageMiddleware:
         if status >= 400:
             error = body.get("erro")
             details["codigo"] = error.get("codigo") if isinstance(error, dict) else None
+        prompt_keys = LLM_ROUTE_PROMPTS.get((method, template.removeprefix(self.prefix)))
+        if prompt_keys:
+            details.update(usage.llm_metadata(scope["app"].state.container.llm, prompt_keys))
         return details
 
 

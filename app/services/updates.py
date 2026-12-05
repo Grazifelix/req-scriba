@@ -463,16 +463,16 @@ def _complete(container: Container, job_id: str, stages: StageLog, drafts: list[
     if message is None and not created:
         message = "Nenhum impacto ou nova necessidade identificado nas novas fontes."
     with container.uow() as uow:
-        JobService(uow).mark(job_id, JobStatus.COMPLETED, result={
+        JobService(uow, container.llm).mark(job_id, JobStatus.COMPLETED, result={
             "sugestoes_criadas": created, "total": len(created), "por_categoria": summary, **result,
             "etapas": stages.stages, "duracao_total_s": stages.total_seconds(),
-            "versoes_prompt": prompts.prompt_versions(), "mensagem": message,
+            "mensagem": message,
         })
 
 
 def _fail(container: Container, job_id: str, message: str, result: dict | None = None) -> None:
     with container.uow() as uow:
-        JobService(uow).mark(job_id, JobStatus.ERROR, result=result, error=message)
+        JobService(uow, container.llm).mark(job_id, JobStatus.ERROR, result=result, error=message)
 
 
 # -- decisão humana --------------------------------------------------------------

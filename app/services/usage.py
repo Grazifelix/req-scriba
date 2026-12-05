@@ -10,6 +10,7 @@ from typing import Any
 
 from app.core.time import utc_now_iso
 from app.db.unit_of_work import UnitOfWork
+from app.llm import prompts
 
 REQUEST = "requisicao"
 STORY_STATUS = "historia_status"
@@ -25,3 +26,14 @@ def record(uow: UnitOfWork, kind: str, *, detalhes: dict[str, Any] | None = None
         values["entidade_id"] = str(values["entidade_id"])
     return uow.usage_events.insert({**values, "tipo": kind, "detalhes": detalhes or {},
                                     "criado_em": criado_em or utc_now_iso()})
+
+
+def model_name(llm: Any) -> str | None:
+    """Modelo configurado no adaptador de LLM (None se o adaptador não expõe ``model``, como os fakes)."""
+    model = getattr(llm, "model", None)
+    return model if isinstance(model, str) else None
+
+
+def llm_metadata(llm: Any, prompt_keys: tuple[str, ...]) -> dict[str, Any]:
+    """``modelo`` e ``versoes_prompt`` (só os prompts informados) de uma operação com LLM."""
+    return {"modelo": model_name(llm), "versoes_prompt": prompts.prompt_versions(*prompt_keys)}

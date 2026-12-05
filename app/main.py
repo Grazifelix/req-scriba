@@ -84,7 +84,7 @@ def create_app(container: Container | None = None, settings: Settings | None = N
         if not hasattr(app.state, "container"):
             app.state.container = build_container(settings)
             with app.state.container.uow() as uow:
-                orphaned = JobService(uow).fail_orphaned()
+                orphaned = JobService(uow, app.state.container.llm).fail_orphaned()
             if orphaned:
                 logger.warning("%d job(s) interrompido(s) por reinício da API marcado(s) como erro.", orphaned)
         yield

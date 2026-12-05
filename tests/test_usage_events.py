@@ -94,6 +94,18 @@ def test_client_error_records_status_and_error_code(client, container, project_i
     assert (invalid["status_http"], invalid["detalhes"]["codigo"], invalid["projeto_id"]) == (422, "validacao", project_id)
 
 
+def test_llm_failure_records_502_with_model_and_prompt_versions(client, container, project_id):
+    story_id = create_story(client, project_id)
+    container.llm.model = "modelo-teste"
+    container.llm.fail = True
+    assert client.post(f"{API}/historias/{story_id}/avaliar").status_code == 502
+    event = events(container)[-1]
+    assert event["rota"] == f"{API}/historias/{{historia_id}}/avaliar" and event["status_http"] == 502
+    assert event["detalhes"]["codigo"] == "servico_externo" and event["detalhes"]["modelo"] == "modelo-teste"
+    assert set(event["detalhes"]["versoes_prompt"]) == {"geral", "AVALIACAO_QUS_CONJUNTO", "QUS_INDIVIDUAL"}
+    assert event["projeto_id"] == project_id
+
+
 def test_unexpected_error_records_500(client, container):
     def explode() -> None:
         raise RuntimeError("falha inesperada")
@@ -145,3 +157,34 @@ def test_events_never_contain_content(client, container, project_id):
     with container.uow() as uow:
         dump = json.dumps([dict(r) for r in uow.conn.execute("SELECT * FROM eventos_uso")], ensure_ascii=False)
     assert len(events(container)) >= 7 and MARKER not in dump
+
+
+# -- A3: modelo e versões de prompt nos jobs ------------------------------------------------------------------
+def test_completed_and_failed_jobs_record_model_and_prompt_versions(container, project_id, audio_id):
+    container.llm.model = "modelo-teste"
+    ensure_approved_analysis(container, project_id)
+    with container.uow() as uow:
+        job = start_generation(uow, project_id, [audio_id], [], "ana")
+    run_generation(container, job["id"])
+    with container.uow() as uow:
+        result = uow.jobs.get(job["id"])["resultado"]
+    assert result["modelo"] == "modelo-teste"
+    assert {"geral", "GERACAO_US_QUS", "QUS_INDIVIDUAL"} <= set(result["versoes_prompt"])
+    assert "ANALISE_IMPACTO_FONTES" not in result["versoes_prompt"]  # só os prompts que o job usa
+
+    container.llm.fail = True
+    with container.uow() as uow:
+        job = start_criteria_generation(uow, project_id, [], True, "ana")
+    run_criteria_generation(container, job["id"])
+    with container.uow() as uow:
+        failed = uow.jobs.get(job["id"])
+    assert failed["status"] == "erro", failed
+    assert failed["resultado"]["modelo"] == "modelo-teste"
+    assert failed["resultado"]["versoes_prompt"] == {"GERACAO_CRITERIOS_ACEITACAO": "1.1"}
+
+
+def test_job_without_model_attribute_records_none(container, project_id, audio_id, client):
+    ensure_approved_analysis(container, project_id)
+    response = client.post(f"{API}/projetos/{project_id}/historias/gerar", json={"audio_ids": [audio_id]})
+    job = client.get(f"{API}/jobs/{response.json()['id']}").json()
+    assert job["resultado"]["modelo"] is None and job["resultado"]["versoes_prompt"]["GERACAO_US_QUS"]
