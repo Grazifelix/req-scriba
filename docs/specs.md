@@ -299,10 +299,14 @@ frontend usa esses campos para mostrar em quais fontes a IA se baseou.
 ## 7. Estratégia de LLM
 
 - Os serviços dependem apenas do protocolo `LLMClient`. O adaptador é escolhido por `REQSCRIBA_LLM_PROVIDER`:
-  - `ollama` (padrão): `POST {URL}/api/chat` com `format: "json"`, `think: false`, `stream: false`, `temperature 0.1`, `num_ctx 8192`.
+  - `ollama` (padrão): `POST {URL}/api/chat` com `format: "json"`, `think: false`, `stream: false` (ou `true` com listener), `temperature 0.1`, `num_ctx 8192`.
   - `openai_compatible`: `POST {base}/chat/completions` com `response_format: {"type": "json_object"}`,
     `temperature 0.1` e chave Bearer opcional.
 - Resposta inválida → uma nova tentativa pedindo JSON estrito → `ExternalServiceError` (HTTP 502/erro no job).
+- **Streaming (opcional, por chamada):** quando o serviço passa um `listener` (`StreamListener`: `reset()` antes de
+  cada tentativa, `feed(trecho)` a cada trecho), o adaptador pede a resposta em streaming (`ollama`: `stream: true`,
+  NDJSON; `openai_compatible`: `stream: true`, SSE) e devolve o mesmo JSON. Hoje só a etapa `geracao_us` usa. Com
+  streaming, o timeout vale entre trechos, não para a resposta inteira.
 - Fontes enviadas como blocos rotulados `[F1] (audio reuniao.mp3 00:01:02–00:01:20) texto…`. O LLM cita
   rótulos; o backend resolve rótulos → `trechos_fonte` e copia o texto para `evidencias`. Rótulos
   inexistentes são descartados, assim como códigos que não são fontes (`FN1`, `RN2`, `H1`). HU sem rótulo
@@ -342,7 +346,12 @@ frontend usa esses campos para mostrar em quais fontes a IA se baseou.
   derrubar as demais.
 - **Pipeline do job de geração:** `preparacao` → `geracao_us` → `consolidacao_us` → `validacao_us` →
   `geracao_criterios` → `validacao_criterios` → `persistencia` → `auditoria_evidencias`. Cada etapa registra `status`
-  (`em_andamento | concluida | erro | ignorada`) e `duracao_s` em `resultado.etapas`, gravados a cada início e fim de etapa (a interface mostra a etapa atual) e mantidos quando o job falha. A etapa de
+  (`em_andamento | concluida | erro | ignorada`) e `duracao_s` em `resultado.etapas`, gravados a cada início e fim de etapa (a interface mostra a etapa atual) e mantidos quando o job falha. Enquanto
+  o job roda, `resultado.previa` = `{"historias": [{"lote", "titulo", "historia"}], "total"}` recebe cada história
+  assim que o modelo termina de escrevê-la, com título e texto montados como os da HU gravada (mesma normalização
+  e `[A DEFINIR: …]` no que falta). A prévia é provisória e só leitura; a retentativa de um lote recomeça a prévia
+  dele; ao concluir ou falhar, a prévia sai do resultado. A interface mostra cada uma como card do backlog com a
+  tag "(prévia)" no lugar do código. A etapa de
   critérios não é fatal: se falhar, as HU são gravadas sem critérios e com a lacuna. **Por padrão o job gera só as
   US:** `geracao_criterios` e `auditoria_evidencias` ficam `ignorada`, a v1 nasce sem critérios (lacuna "Critérios de
   aceitação ainda não gerados…") e o analista gera critérios (`POST /historias/{id}/criterios/gerar`, ou em lote) e

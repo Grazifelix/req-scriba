@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from typing import Any
@@ -9,7 +10,7 @@ from typing import Any
 import requests
 
 from app.core.errors import ExternalServiceError
-from app.integrations.llm import check_model, generate_json_with_retry, post_json
+from app.integrations.llm import StreamListener, check_model, generate_json_with_retry, post_json, stream_lines
 
 logger = logging.getLogger(__name__)
 
@@ -59,23 +60,51 @@ class OllamaClient:
         return post_json(self.session, f"{self.base_url}{path}", payload, self.timeout, PROVIDER_LABEL)
 
     # -- LLM -----------------------------------------------------------------
-    def _chat(self, messages: list[dict[str, str]], schema: dict[str, Any] | None = None) -> str:
+    def _chat(
+        self, messages: list[dict[str, str]], schema: dict[str, Any] | None = None,
+        listener: StreamListener | None = None,
+    ) -> str:
         payload = {
             "model": self.model,
             "messages": messages,
-            "stream": False,
+            "stream": listener is not None,
             # Saída estruturada: o Ollama restringe a geração ao JSON Schema; sem ela, só pede JSON.
             "format": schema if (schema and self.structured_output) else "json",
             "think": False,  # modelos com raciocínio (qwen3.5) gastam muito mais tokens e tempo sem ganho aqui
             "options": {"temperature": self.temperature, "num_ctx": self.num_ctx},
         }
         started = time.perf_counter()
-        data = self._post("/api/chat", payload)
+        if listener is None:
+            data = self._post("/api/chat", payload)
+            content = (data.get("message") or {}).get("content", "")
+        else:
+            content, data = self._stream("/api/chat", payload, listener)
         logger.info("LLM %s respondeu em %.1fs | %s", self.model, time.perf_counter() - started, _usage(data))
-        return (data.get("message") or {}).get("content", "")
+        return content
 
-    def generate_json(self, system: str, prompt: str, schema: dict[str, Any] | None = None) -> dict[str, Any]:
-        return generate_json_with_retry(self._chat, system, prompt, schema)
+    def _stream(self, path: str, payload: dict[str, Any], listener: StreamListener) -> tuple[str, dict[str, Any]]:
+        """Resposta em NDJSON: cada linha traz um trecho em ``message.content``; a última (``done``) traz as
+        métricas. Devolve (texto completo, última linha)."""
+        parts: list[str] = []
+        last: dict[str, Any] = {}
+        for line in stream_lines(self.session, f"{self.base_url}{path}", payload, self.timeout, PROVIDER_LABEL):
+            try:
+                last = json.loads(line)
+            except ValueError as exc:
+                raise ExternalServiceError(f"Resposta em streaming inválida do {PROVIDER_LABEL}.") from exc
+            if last.get("error"):
+                raise ExternalServiceError(f"{PROVIDER_LABEL} interrompeu a resposta: {str(last['error'])[:200]}")
+            chunk = (last.get("message") or {}).get("content") or ""
+            if chunk:
+                parts.append(chunk)
+                listener.feed(chunk)
+        return "".join(parts), last
+
+    def generate_json(
+        self, system: str, prompt: str, schema: dict[str, Any] | None = None,
+        listener: StreamListener | None = None,
+    ) -> dict[str, Any]:
+        return generate_json_with_retry(self._chat, system, prompt, schema, listener)
 
     # -- Embeddings ----------------------------------------------------------
     def embed(self, texts: list[str]) -> list[list[float]]:
