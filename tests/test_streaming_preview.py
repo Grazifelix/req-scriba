@@ -1,4 +1,4 @@
-"""Prévia das histórias durante a geração: leitura incremental, streaming nos adaptadores e progresso do job."""
+"""Prévia durante a geração de HU e a análise das fontes: leitura incremental, streaming e progresso do job."""
 
 import json
 
@@ -11,6 +11,7 @@ from app.integrations.openai_compatible import OpenAICompatibleClient
 from app.llm.partial import PartialListReader
 from app.services import preview
 from app.services.generation import run_generation, start_generation
+from app.services.source_analysis import run_source_analysis, start_source_analysis
 from tests.conftest import ensure_approved_analysis
 
 ANSWER = {
@@ -27,7 +28,7 @@ ANSWER = {
 def feed_in_pieces(reader, text, size):
     found = []
     for start in range(0, len(text), size):
-        found += reader.feed(text[start:start + size])
+        found += [item for _, item in reader.feed(text[start:start + size])]
     return found
 
 
@@ -37,23 +38,38 @@ def feed_in_pieces(reader, text, size):
 @pytest.mark.parametrize("size", [1, 3, 64])
 def test_reader_returns_each_story_once_compact_or_indented(indent, size):
     text = json.dumps(ANSWER, ensure_ascii=False, indent=indent)
-    assert feed_in_pieces(PartialListReader("historias"), text, size) == ANSWER["historias"]
+    assert feed_in_pieces(PartialListReader(["historias"]), text, size) == ANSWER["historias"]
 
 
 def test_reader_returns_story_as_soon_as_it_closes():
     text = json.dumps(ANSWER, ensure_ascii=False)
     end_first = text.index('"id": "H2"')
-    reader = PartialListReader("historias")
-    assert reader.feed(text[:end_first]) == [ANSWER["historias"][0]]  # H1 antes do fim da resposta
-    assert reader.feed(text[end_first:]) == [ANSWER["historias"][1]]
+    reader = PartialListReader(["historias"])
+    assert reader.feed(text[:end_first]) == [("historias", ANSWER["historias"][0])]  # H1 antes do fim da resposta
+    assert reader.feed(text[end_first:]) == [("historias", ANSWER["historias"][1])]
 
 
 def test_reader_ignores_other_lists_text_before_json_and_reset_restarts():
     text = "```json\n" + json.dumps({"outros": [{"a": 1}], "historias": [{"b": 2}], "fim": [{"c": 3}]})
-    reader = PartialListReader("historias")
-    assert reader.feed(text) == [{"b": 2}]
+    reader = PartialListReader(["historias"])
+    assert reader.feed(text) == [("historias", {"b": 2})]
     reader.reset()
-    assert reader.feed('{"historias": [{"d": 4}]}') == [{"d": 4}]
+    assert reader.feed('{"historias": [{"d": 4}]}') == [("historias", {"d": 4})]
+
+
+@pytest.mark.parametrize("indent", [None, 2])
+def test_reader_finds_lists_inside_parent_object_only(indent):
+    data = {"usuarios": [{"fora": 1}],
+            "analise": {"sistema": "x", "usuarios": [{"papel": "a", "fontes": ["F1"]}], "outros": [{"n": 1}],
+                        "funcionalidades": [{"descricao": "b", "extra": {"usuarios": [{"z": 1}]}}, {"descricao": "c"}]}}
+    reader = PartialListReader(["usuarios", "funcionalidades"], parent=("analise",))
+    found = []
+    text = json.dumps(data, indent=indent)
+    for start in range(0, len(text), 2):
+        found += reader.feed(text[start:start + 2])
+    assert found == [("usuarios", data["analise"]["usuarios"][0]),
+                     ("funcionalidades", data["analise"]["funcionalidades"][0]),
+                     ("funcionalidades", data["analise"]["funcionalidades"][1])]
 
 
 # ---------- streaming nos adaptadores ----------
@@ -177,6 +193,29 @@ def test_generation_writes_preview_while_running_and_drops_it_at_the_end(contain
     assert len(final_preview) == len(result["historias_criadas"])
     assert "previa" not in result  # ao concluir, as histórias gravadas substituem a prévia
     assert container.llm.streamed == ["GERACAO_US_QUS"]  # só a geração de HU usa streaming
+
+
+def test_source_analysis_writes_items_preview_without_codes(container, project_id, audio_id, monkeypatch):
+    snapshots = []
+    original = preview.JobProgress._write
+
+    def spy(self):
+        snapshots.append((self.preview_key, [dict(item) for item in self.preview]))
+        original(self)
+
+    monkeypatch.setattr(preview.JobProgress, "_write", spy)
+    with container.uow() as uow:
+        job = start_source_analysis(uow, project_id, [audio_id], [], "ana")
+    run_source_analysis(container, job["id"])
+    with container.uow() as uow:
+        finished = uow.jobs.get(job["id"])
+    key, items = snapshots[-1]
+    assert key == "itens" and [i["tipo"] for i in items] == ["usuario", "requisito_negocio", "funcionalidade"]
+    assert items[2] == {"lote": 1, "tipo": "funcionalidade", "texto": "emitir o boletim da turma",
+                        "complemento": "coordenador pedagógico"}
+    assert all("codigo" not in i for i in items)  # o código pode mudar na mescla com a análise anterior
+    assert finished["status"] == "concluido" and "previa" not in finished["resultado"]
+    assert container.llm.streamed == ["ANALISE_FONTES"]
 
 
 def test_preview_item_matches_saved_story_text_and_skips_stories_without_functionality():

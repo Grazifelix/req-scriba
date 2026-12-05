@@ -1,5 +1,6 @@
-"""Leitura incremental de uma resposta JSON em streaming: devolve cada objeto completo de uma lista do nível
-de cima (ex.: cada história de "historias") assim que ele termina de chegar, antes do fim da resposta.
+"""Leitura incremental de uma resposta JSON em streaming: devolve cada objeto completo de certas listas (ex.: cada
+história de "historias", cada item de "analise.funcionalidades") assim que ele termina de chegar, antes do fim da
+resposta.
 
 Funciona com JSON compacto ou indentado e ignora texto antes do primeiro "{" (ex.: cerca de markdown).
 Objeto que não for JSON válido é ignorado: a resposta completa continua sendo validada pelo parsing normal.
@@ -8,38 +9,42 @@ Objeto que não for JSON válido é ignorado: a resposta completa continua sendo
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Iterable
 
 
 class PartialListReader:
-    """``feed(trecho)`` devolve os objetos de ``key`` que ficaram completos com aquele trecho."""
+    """``feed(trecho)`` devolve ``(lista, objeto)`` de cada objeto das listas ``keys`` que ficou completo com aquele
+    trecho. ``parent``: caminho de chaves de objeto até as listas (``()`` = raiz; ``("analise",)`` = dentro de
+    "analise")."""
 
-    def __init__(self, key: str) -> None:
-        self.key = key
+    def __init__(self, keys: Iterable[str], parent: tuple[str, ...] = ()) -> None:
+        self.keys = set(keys)
+        self.parent = parent
         self.reset()
 
     def reset(self) -> None:
         self._text = ""
-        self._stack: list[str] = []
+        # Pilha de contêineres abertos: (caractere, chave no objeto pai, lista alvo?)
+        self._stack: list[tuple[str, str | None, bool]] = []
         self._in_string = False
         self._escape = False
         self._string_start = -1
         self._last_string: str | None = None
-        self._current_key: str | None = None
-        self._list_depth: int | None = None  # profundidade da pilha dentro da lista alvo
+        self._pending_key: str | None = None  # chave lida antes de ":" no objeto do topo
         self._object_start = -1
+        self._object_list: str | None = None
 
-    def feed(self, chunk: str) -> list[dict[str, Any]]:
+    def feed(self, chunk: str) -> list[tuple[str, dict[str, Any]]]:
         start = len(self._text)
         self._text += chunk
-        found: list[dict[str, Any]] = []
+        found: list[tuple[str, dict[str, Any]]] = []
         for i in range(start, len(self._text)):
             item = self._step(self._text, i)
             if item is not None:
                 found.append(item)
         return found
 
-    def _step(self, text: str, i: int) -> dict[str, Any] | None:
+    def _step(self, text: str, i: int) -> tuple[str, dict[str, Any]] | None:
         char = text[i]
         if self._in_string:
             if self._escape:
@@ -52,33 +57,44 @@ class PartialListReader:
             return None
         if char == '"':
             self._in_string, self._string_start = True, i
-        elif char == ":" and len(self._stack) == 1:
-            self._current_key = self._last_string
+        elif char == ":" and self._stack and self._stack[-1][0] == "{":
+            self._pending_key = self._last_string
+        elif char == ",":
+            self._pending_key = None
         elif char in "{[":
             self._open(char, i)
         elif char in "}]":
             return self._close(text, i)
         return None
 
-    def _open(self, char: str, i: int) -> None:
-        if char == "[" and self._stack == ["{"] and self._current_key == self.key and self._list_depth is None:
-            self._list_depth = 2
-        elif char == "{" and self._list_depth is not None and len(self._stack) == self._list_depth:
-            self._object_start = i
-        self._stack.append(char)
+    def _is_target_list(self) -> bool:
+        """A lista prestes a abrir fica nas chaves alvo, dentro do caminho ``parent`` (só objetos até ela)."""
+        if self._pending_key not in self.keys or not self._stack:
+            return False
+        if any(char != "{" for char, _, _ in self._stack):
+            return False
+        return tuple(key for _, key, _ in self._stack[1:]) == self.parent
 
-    def _close(self, text: str, i: int) -> dict[str, Any] | None:
+    def _open(self, char: str, i: int) -> None:
+        top = self._stack[-1] if self._stack else None
+        key = self._pending_key if top and top[0] == "{" else None
+        target = char == "[" and self._is_target_list()
+        if char == "{" and top and top[2]:  # objeto direto de uma lista alvo
+            self._object_start, self._object_list = i, top[1]
+        self._stack.append((char, key, target))
+        self._pending_key = None
+
+    def _close(self, text: str, i: int) -> tuple[str, dict[str, Any]] | None:
         if not self._stack:
             return None
-        self._stack.pop()
-        if self._list_depth is not None and len(self._stack) < self._list_depth:
-            self._list_depth = None  # a lista alvo terminou
+        char, _, _ = self._stack.pop()
+        top = self._stack[-1] if self._stack else None
+        if char != "{" or not (top and top[2]) or self._object_start < 0:
             return None
-        if text[i] == "}" and self._object_start >= 0 and len(self._stack) == self._list_depth:
-            start, self._object_start = self._object_start, -1
-            try:
-                item = json.loads(text[start:i + 1])
-            except ValueError:
-                return None
-            return item if isinstance(item, dict) else None
-        return None
+        start, list_key = self._object_start, self._object_list
+        self._object_start, self._object_list = -1, None
+        try:
+            item = json.loads(text[start:i + 1])
+        except ValueError:
+            return None
+        return (list_key, item) if isinstance(item, dict) and list_key else None

@@ -1,8 +1,9 @@
-"""Progresso visível de um job em andamento: etapas e prévia das histórias enquanto o LLM as escreve.
+"""Progresso visível de um job em andamento: etapas e prévia do que o LLM está escrevendo.
 
-A prévia é só leitura e provisória: as histórias ainda passam por deduplicação, descarte das já existentes,
-lacunas de conjunto e validação antes de serem gravadas. Ela fica em ``resultado.previa`` enquanto o job roda
-e sai do resultado quando o job termina (as histórias gravadas a substituem).
+A prévia é só leitura e provisória. Na geração, as histórias ainda passam por deduplicação, descarte das já
+existentes, lacunas de conjunto e validação antes de serem gravadas; na análise das fontes, os itens ainda são
+mesclados com a análise anterior (códigos FN/RN e edições do analista), por isso a prévia não traz códigos.
+Ela fica em ``resultado.previa`` enquanto o job roda e sai do resultado quando o job termina.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from typing import Any
 
 from app.core.container import Container
 from app.core.time import utc_now_iso
-from app.llm.parsing import normalize_story
+from app.llm.parsing import ANALYSIS_ITEM_TYPES, analysis_item, normalize_story
 from app.llm.partial import PartialListReader
 from app.services.stories import build_content
 
@@ -27,12 +28,28 @@ def preview_item(raw: dict[str, Any], batch: int) -> dict[str, Any] | None:
     return {"lote": batch, "titulo": content["titulo"], "historia": content["historia"]}
 
 
-class JobProgress:
-    """Grava ``resultado.etapas`` e ``resultado.previa`` juntos: um não apaga o outro."""
+# Lista da resposta de análise (chaves do prompt, dentro de "analise") → tipo do item.
+ANALYSIS_LISTS = {names[0]: kind for kind, names in ANALYSIS_ITEM_TYPES.items()}
 
-    def __init__(self, container: Container, job_id: str) -> None:
+
+def analysis_preview_item(list_key: str, raw: dict[str, Any], batch: int) -> dict[str, Any] | None:
+    """Item da análise normalizado como o gravado, sem código (a mescla com a análise anterior pode mudá-lo)."""
+    kind = ANALYSIS_LISTS.get(list_key)
+    item = analysis_item(kind, raw, set()) if kind else None
+    if item is None:
+        return None
+    return {"lote": batch, "tipo": kind, "texto": item["texto"], "complemento": item["complemento"]}
+
+
+class JobProgress:
+    """Grava ``resultado.etapas`` e ``resultado.previa`` juntos: um não apaga o outro.
+
+    ``preview_key``: lista da prévia em ``resultado.previa`` ("historias" na geração, "itens" na análise)."""
+
+    def __init__(self, container: Container, job_id: str, preview_key: str = "historias") -> None:
         self.container = container
         self.job_id = job_id
+        self.preview_key = preview_key
         self.stages: list[dict[str, Any]] = []
         self.preview: list[dict[str, Any]] = []
 
@@ -52,9 +69,9 @@ class JobProgress:
             self._write()
 
     def _write(self) -> None:
-        result: dict[str, Any] = {"etapas": self.stages}
+        result: dict[str, Any] = {"etapas": self.stages} if self.stages else {}
         if self.preview:
-            result["previa"] = {"historias": self.preview, "total": len(self.preview)}
+            result["previa"] = {self.preview_key: self.preview, "total": len(self.preview)}
         with self.container.uow() as uow:
             uow.jobs.update(self.job_id, {"resultado": result, "atualizado_em": utc_now_iso()})
 
@@ -65,13 +82,27 @@ class StoryPreviewListener:
     def __init__(self, progress: JobProgress, batch: int) -> None:
         self.progress = progress
         self.batch = batch
-        self.reader = PartialListReader("historias")
+        self.reader = PartialListReader(["historias"])
 
     def reset(self) -> None:
         self.reader.reset()
         self.progress.drop_batch(self.batch)
 
     def feed(self, chunk: str) -> None:
-        items = [item for raw in self.reader.feed(chunk) if (item := preview_item(raw, self.batch))]
+        items = [item for _, raw in self.reader.feed(chunk) if (item := preview_item(raw, self.batch))]
+        if items:
+            self.progress.add_preview(items)
+
+
+class AnalysisPreviewListener(StoryPreviewListener):
+    """``StreamListener`` de um lote da análise das fontes: cada item completo das listas de "analise"."""
+
+    def __init__(self, progress: JobProgress, batch: int) -> None:
+        super().__init__(progress, batch)
+        self.reader = PartialListReader(ANALYSIS_LISTS, parent=("analise",))
+
+    def feed(self, chunk: str) -> None:
+        items = [item for key, raw in self.reader.feed(chunk)
+                 if (item := analysis_preview_item(key, raw, self.batch))]
         if items:
             self.progress.add_preview(items)
