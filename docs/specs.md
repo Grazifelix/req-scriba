@@ -54,10 +54,12 @@ reqscriba/
 │   │   ├── quality.py · questions.py · updates.py · jobs.py · presenters.py
 │   ├── workers/
 │   │   ├── tasks.py              # tarefas em background (abrem a própria UnitOfWork)
-│   │   └── reindex.py            # `make reindex`: reconstrói o índice vetorial
+│   │   ├── reindex.py            # `make reindex`: reconstrói o índice vetorial
+│   │   └── relatorio_uso.py      # `make relatorio`: relatório de uso anonimizado por projeto (só sqlite3)
 │   ├── schemas/                  # Pydantic: common, projects, sources, analyses, stories, workflow
 │   └── api/
 │       ├── deps.py               # injeção: container, uow, responsável
+│       ├── usage.py              # middleware do registro de uso (eventos_uso) das requisições de escrita
 │       └── routers/              # health, projects (+busca), sources (áudios, transcrição, documentos),
 │                                 # analyses (análises e itens), stories (+evidências, versões),
 │                                 # workflow (qualidade, perguntas, atualizações, jobs)
@@ -146,12 +148,14 @@ resposta_fonte_id, editada, criado_em, atualizado_em, respondida_em.
 id, projeto_id, historia_id (NULL = novo requisito), tipo (`complementa|contradiz|novo_requisito`),
 justificativa, conteudo_atual (JSON), conteudo_proposto (JSON), evidencias (JSON com trechos citados),
 fontes (JSON `["audio:4"]`), status (`pendente|aprovada|rejeitada`), editada (0/1), decidido_por, decidido_em,
-versao_aplicada, historia_criada_id, job_id, criado_em, atualizado_em.
+versao_aplicada, historia_criada_id, job_id, criado_em, atualizado_em, conteudo_proposto_original (JSON: o que a IA
+propôs, copiado na primeira edição do analista; NULL se a proposta nunca foi editada — D58).
 
 ### 3.12 `jobs`
 id (uuid hex), projeto_id, tipo (`geracao_historias|analise_fontes|analise_atualizacao|avaliacao_qualidade`), status
 (`pendente|processando|concluido|erro`), parametros (JSON), resultado (JSON), mensagem_erro,
-criado_em, atualizado_em, concluido_em.
+criado_em, atualizado_em, concluido_em. Ao concluir ou falhar, o `resultado` ganha `modelo` (do LLM configurado, ou
+`null`) e `versoes_prompt` (só os prompts que aquele tipo de job usa; D56).
 
 ### 3.13 `analises`
 id, projeto_id, job_id (job `analise_fontes` que a produziu; NULL se manual), origem (`ia|manual`), sistema,
@@ -166,6 +170,19 @@ usuário da funcionalidade · significado do termo, NULL se as fontes não o def
 escopo), referencias (JSON, só funcionalidades: códigos RN),
 evidencias (JSON, cópias de trechos como em `sugestoes_atualizacao`), historia_ids (JSON, HU geradas a partir
 da funcionalidade), origem (`ia|manual`), editado (0/1), posicao, criado_em, atualizado_em.
+
+### 3.15 `eventos_uso` (registro de uso para o estudo de caso, D54)
+id, tipo (`requisicao|historia_status|exclusao`), usuario_id, responsavel (nome do usuário logado, como em
+`get_actor`), projeto_id, entidade (`historia|audio|documento|analise|item_analise|projeto|…`), entidade_id (texto),
+metodo e rota (molde, ex.: `/api/v1/historias/{historia_id}/avaliar`; só em `requisicao`), status_http, duracao_ms,
+detalhes (JSON sem conteúdo), criado_em. **Sem FK**: os eventos sobrevivem à exclusão do projeto e das entidades.
+Nunca guarda conteúdo (texto de HU, critério, trecho, transcrição, nome de arquivo, motivo). `detalhes` por tipo:
+- `requisicao`: `job_id` (resposta `202` com job), `codigo` (erro da API, status ≥ 400) e, nas rotas síncronas que
+  chamam o LLM, `modelo` e `versoes_prompt`;
+- `historia_status`: `de`, `para`, `versao` (versão atual da HU) e `propostas_canceladas`;
+- `exclusao`: áudio/documento → `status`, `tamanho_bytes`, `duracao_segundos`/`total_paginas`,
+  `historias_com_evidencia`; análise → `origem`, `revisada`, `total_itens`; item de análise → `analise_id`, `tipo`,
+  `origem`, `editado`; projeto → `total_audios`, `total_documentos`, `total_historias`, `total_propostas`.
 
 ## 4. Contratos JSON principais
 
@@ -517,5 +534,8 @@ Fakes: `FakeLLM` (roteia pelo marcador `### TAREFA:` do prompt), `FakeTranscribe
 
 Logging estruturado por módulo (`logging`), incluindo duração das chamadas ao LLM e ao ASR, ids de
 job/fonte. Conteúdo de transcrições e documentos **não** é logado (apenas tamanhos e ids).
+Registro de uso em `eventos_uso` (§3.15): tempo e status das requisições de escrita, aprovações e desaprovações de
+HU e exclusões; os jobs guardam `modelo` e `versoes_prompt` no `resultado`. `make relatorio` exporta tudo por
+projeto, anonimizado (README, "Relatório de uso").
 `GET /api/v1/health` verifica SQLite, ChromaDB (e reindexação pendente), LLM e embeddings (provedor e
 modelos disponíveis, em `componentes.llm` e `componentes.embeddings`) e disponibilidade do ASR.

@@ -283,16 +283,15 @@ def run_evidence_audit(container: Container, job_id: str) -> None:
         if ids and not saved:
             raise AppError("Todas as auditorias falharam.", {"falhas": failures})
         with container.uow() as uow:
-            JobService(uow).mark(job_id, JobStatus.COMPLETED, result={
+            JobService(uow, container.llm).mark(job_id, JobStatus.COMPLETED, result={
                 "auditorias_criadas": saved, "total": len(saved), "falhas": failures, "resumo": total,
-                "versoes_prompt": prompts.prompt_versions(),
                 "mensagem": None if ids else "Nenhuma história para auditar.",
             })
     except AppError as exc:
         with container.uow() as uow:
-            JobService(uow).mark(job_id, JobStatus.ERROR, result={"detalhes": exc.details} if exc.details else None,
-                                 error=exc.message)
+            JobService(uow, container.llm).mark(
+                job_id, JobStatus.ERROR, result={"detalhes": exc.details} if exc.details else None, error=exc.message)
     except Exception as exc:  # noqa: BLE001 - registrado e convertido em status de erro
         logger.exception("Falha inesperada no job %s", job_id)
         with container.uow() as uow:
-            JobService(uow).mark(job_id, JobStatus.ERROR, error=f"Erro inesperado: {type(exc).__name__}")
+            JobService(uow, container.llm).mark(job_id, JobStatus.ERROR, error=f"Erro inesperado: {type(exc).__name__}")

@@ -168,6 +168,48 @@ A suíte usa fakes para LLM, ASR, embeddings e banco vetorial — não precisa d
 Os testes de API (`tests/test_api.py`) e do ChromaDB real são ignorados automaticamente se
 `fastapi`/`httpx`/`chromadb` não estiverem instalados.
 
+## Relatório de uso (estudo de caso)
+
+A API registra, sem nenhum conteúdo, o tempo e o status de cada operação de escrita (`POST`, `PATCH`, `DELETE`,
+exceto login e cadastro), as aprovações e desaprovações de HU, as exclusões e o modelo e as versões de prompt usados
+(tabela `eventos_uso`; ver D54–D59 em `docs/architecture.md`). O relatório junta esse registro com o resto do banco,
+por projeto de um participante:
+
+```bash
+make relatorio EMAIL=ana@exemplo.com CODIGO=P1            # todos os projetos da conta
+make relatorio EMAIL=ana@exemplo.com CODIGO=P1 PROJETO=3  # só um projeto
+```
+
+No Windows sem `make`:
+
+```powershell
+.venv\Scripts\python.exe -m app.workers.relatorio_uso --email ana@exemplo.com --codigo P1 [--projeto 3]
+```
+
+Opções: `--saida` (pasta, padrão `relatorios/`), `--db` (padrão: o banco do `.env`) e `--com-conteudo`. O script lê
+uma cópia consistente do SQLite, então pode rodar com a API no ar. Cada projeto vira uma pasta
+`<código>_projeto<n>_<data-hora>` com:
+
+| Arquivo | Conteúdo |
+|---|---|
+| `eventos.csv` | Linha do tempo única: fontes, jobs, versões, critérios, propostas, auditorias, avaliações, aprovações/desaprovações, exclusões e as requisições que não aparecem em outra tabela (falhas e operações síncronas com LLM) |
+| `resumo_por_dia.csv` | Eventos por dia (horário de Brasília) e tipo |
+| `resumo.csv` | Indicadores do projeto: totais, tempos dos jobs e de cada operação (n, média, mediana, mín, máx), falhas por operação, aprovações, exclusões por entidade, intervenções, modelos e versões de prompt |
+| `operacoes.csv` | Cada requisição de escrita: operação ("Gerar critérios (uma HU)", "Aprovar HU"…), rota, status, sucesso, duração, modelo, versões de prompt, job e código de erro |
+| `intervencoes.csv` | Uma linha por mudança do participante: edições manuais (contra a versão anterior) e propostas da IA ajustadas antes de aprovar (contra o que a IA propôs). Colunas `categoria` e `nota_pesquisador` vazias, para o pesquisador preencher |
+| `exclusoes.csv` | O que foi excluído, com dados que não são conteúdo (status, tamanho, quantas HUs usavam a fonte) |
+| `jobs.csv`, `fontes.csv`, `historias.csv`, `versoes.csv`, `criterios.csv`, `sugestoes.csv`, `auditorias.csv`, `revisoes_auditoria.csv`, `avaliacoes.csv`, `analises.csv`, `perguntas.csv` | Uma tabela por entidade |
+| `metadados.json` | Quando e como foi gerado, modelos, versões de prompt, commit do backend e os limites do registro |
+
+**Anonimização:** o nome do participante vira o código (`P1`), "sistema" fica igual e qualquer outro nome vira
+"outro"; os projetos viram `projeto1`, `projeto2`… pela ordem de criação. Por padrão nenhum conteúdo sai (títulos,
+textos, critérios, nomes de arquivo, motivos e observações). `--com-conteudo` inclui esses campos (em
+`intervencoes.csv`, as colunas `antes`, `depois` e `observacao_versao`), para escolher exemplos: trate esses
+arquivos como confidenciais.
+
+**Recomendação para o estudo:** gere o relatório ao fim de cada dia e copie a pasta para fora da máquina (o banco
+pode ser perdido, e um projeto excluído não gera mais relatório, embora o registro da exclusão fique).
+
 ## Estrutura de pastas
 
 ```
@@ -180,9 +222,9 @@ app/
 ├── integrations/        # Provedores de LLM, embeddings, ChromaDB, Whisper, extratores, armazenamento
 ├── llm/                 # prompts e normalização de respostas
 ├── services/            # casos de uso + presenters (JSON)
-├── workers/             # tarefas de background
+├── workers/             # tarefas de background e comandos (usuários, reindexação, relatório de uso)
 ├── schemas/             # modelos Pydantic (OpenAPI)
-└── api/                 # dependências e routers
+└── api/                 # dependências, routers e registro de uso das requisições
 docs/                    # PRD, specs, regras, arquitetura, tarefas, testes, UX, segurança
 tests/                   # pytest + fakes
 ```

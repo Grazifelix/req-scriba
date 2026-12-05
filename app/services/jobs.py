@@ -10,7 +10,9 @@ from app.core.time import utc_now_iso
 from app.db.unit_of_work import UnitOfWork
 from app.domain.enums import JobStatus, JobType, SourceStatus
 from app.services import presenters
+from app.llm import prompts
 from app.services.common import require_project
+from app.services.usage import llm_metadata
 
 
 def validate_sources(uow: UnitOfWork, project_id: int, audio_ids: list[int], document_ids: list[int]) -> None:
@@ -35,9 +37,26 @@ def validate_sources(uow: UnitOfWork, project_id: int, audio_ids: list[int], doc
         raise BusinessValidationError("Há fontes inválidas na seleção.", {"fontes": problems})
 
 
+# Prompts que cada tipo de job chama (chaves de ``prompts.prompt_versions``), registrados no resultado ao
+# concluir ou falhar. Etapas opcionais (critérios e auditoria na geração) entram: ``resultado.etapas`` diz se rodaram.
+JOB_PROMPTS: dict[str, tuple[str, ...]] = {
+    JobType.STORY_GENERATION.value: (
+        prompts.CODE_PROMPTS, "GERACAO_US_QUS", "QUS_INDIVIDUAL", "QUS_CONJUNTO", "GERACAO_CRITERIOS_ACEITACAO",
+        "VALIDACAO_EVIDENCIAS",
+    ),
+    JobType.SOURCE_ANALYSIS.value: (prompts.CODE_PROMPTS,),
+    JobType.UPDATE_ANALYSIS.value: (prompts.CODE_PROMPTS, "ANALISE_IMPACTO_FONTES", "QUS_INDIVIDUAL"),
+    JobType.CRITERIA_GENERATION.value: (prompts.CODE_PROMPTS, "GERACAO_CRITERIOS_ACEITACAO"),
+    JobType.QUALITY_EVALUATION.value: (prompts.CODE_PROMPTS, "AVALIACAO_QUS_CONJUNTO", "QUS_INDIVIDUAL"),
+    JobType.EVIDENCE_AUDIT.value: (prompts.CODE_PROMPTS, "VALIDACAO_EVIDENCIAS"),
+}
+
+
 class JobService:
-    def __init__(self, uow: UnitOfWork) -> None:
+    def __init__(self, uow: UnitOfWork, llm: Any = None) -> None:
+        """``llm``: adaptador do LLM do container, só para registrar o modelo no resultado do job ao terminar."""
         self.uow = uow
+        self.llm = llm
 
     def create(self, project_id: int, job_type: JobType, params: dict) -> dict:
         require_project(self.uow, project_id)
@@ -60,6 +79,8 @@ class JobService:
         return presenters.listing([presenters.job(j) for j in self.uow.jobs.list_by_project(project_id)])
 
     def mark(self, job_id: str, status: JobStatus, result: dict | None = None, error: str | None = None) -> None:
+        """Ao concluir ou falhar, o resultado ganha ``modelo`` e ``versoes_prompt`` (só registro; sem ``result``,
+        eles entram no resultado que o job já tinha, como as etapas gravadas durante o processamento)."""
         now = utc_now_iso()
         values: dict[str, Any] = {"status": status.value, "atualizado_em": now}
         if result is not None:
@@ -68,7 +89,15 @@ class JobService:
             values["mensagem_erro"] = error
         if status in (JobStatus.COMPLETED, JobStatus.ERROR):
             values["concluido_em"] = now
+            values["resultado"] = self._with_llm_metadata(job_id, result)
         self.uow.jobs.update(job_id, values)
+
+    def _with_llm_metadata(self, job_id: str, result: dict | None) -> dict | None:
+        job = self.uow.jobs.get(job_id)
+        if not job:
+            return result
+        base = result if result is not None else (job["resultado"] or {})
+        return {**base, **llm_metadata(self.llm, JOB_PROMPTS.get(job["tipo"], ()))}
 
     def fail_orphaned(self) -> int:
         """Na inicialização da API: jobs ainda pendentes/processando ficaram sem tarefa (rodam no processo da

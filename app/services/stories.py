@@ -13,7 +13,7 @@ from app.domain.criteria import CRITERION_EXTRA_FIELDS, criteria_content, number
 from app.domain.text import normalize
 from app.domain.enums import ChangeOrigin, ChangeType, StoryStatus, SuggestionStatus
 from app.llm import parsing, prompts
-from app.services import presenters
+from app.services import presenters, usage
 from app.services.common import require_project, require_story
 from app.services.evidence import NO_SOURCE_CLAIM, add_evidences
 from app.services.retrieval import describe_chunk
@@ -266,16 +266,23 @@ class StoryService:
         """US-06 CA02/CA03: aprovação e desaprovação (não criam versão de conteúdo).
 
         Desaprovar cancela as propostas pendentes da história (preservadas com o motivo): a história sai do
-        backlog e as propostas sobre ela deixam de fazer sentido."""
-        require_story(self.uow, story_id)
+        backlog e as propostas sobre ela deixam de fazer sentido. A decisão fica no registro de uso
+        (``historia_status``: de, para, versão e propostas canceladas), na mesma transação."""
+        story = require_story(self.uow, story_id)
         now = utc_now_iso()
         self.uow.stories.update(story_id, {"status": status.value, "atualizado_em": now})
+        cancelled = 0
         if status == StoryStatus.REJECTED:
             for suggestion in self.uow.suggestions.list_pending_for_story(story_id):
                 self.uow.suggestions.update(suggestion["id"], {
                     "status": SuggestionStatus.CANCELLED.value, "decidido_por": author, "decidido_em": now,
                     "motivo_decisao": "História desaprovada.", "atualizado_em": now,
                 })
+                cancelled += 1
+        usage.record(self.uow, usage.STORY_STATUS, entidade="historia", entidade_id=story_id,
+                     projeto_id=story["projeto_id"], responsavel=author, detalhes={
+                         "de": story["status"], "para": status.value, "versao": story["versao_atual"],
+                         "propostas_canceladas": cancelled})
         return self.detail(story_id)
 
     def compare_versions(self, story_id: int, de: int | None = None, para: int | None = None) -> dict:

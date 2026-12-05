@@ -129,8 +129,8 @@ def generate_criteria_batch(
 
 
 @router.post("/historias/{historia_id}/aprovar", response_model=StoryOut, summary="Aprovar história (US-06 CA02)")
-def approve_story(historia_id: int, service: StoryService = Depends(_service)):
-    return service.set_status(historia_id, StoryStatus.APPROVED)
+def approve_story(historia_id: int, service: StoryService = Depends(_service), actor: str = Depends(get_actor)):
+    return service.set_status(historia_id, StoryStatus.APPROVED, actor)
 
 
 @router.post("/historias/{historia_id}/desaprovar", response_model=StoryOut,

@@ -18,7 +18,7 @@ from app.db.unit_of_work import UnitOfWork
 from app.domain.enums import AnalysisItemType, JobType, SourceType
 from app.domain.text import similarity
 from app.llm.parsing import ANALYSIS_CODE_PREFIX
-from app.services import presenters
+from app.services import presenters, usage
 from app.services.common import require_project
 from app.services.evidence import evidence_spec, specs_for_labels
 
@@ -287,9 +287,13 @@ class AnalysisService:
         self._touch(analysis_id)
         return self.detail(analysis_id)
 
-    def delete(self, analysis_id: int) -> None:
+    def delete(self, analysis_id: int, author: str | None = None) -> None:
         analysis = self._get(analysis_id)
         self._require_no_running_analysis(analysis["projeto_id"])  # análises antigas podem ser excluídas
+        usage.record(self.uow, usage.DELETION, entidade="analise", entidade_id=analysis_id,
+                     projeto_id=analysis["projeto_id"], responsavel=author, detalhes={
+                         "origem": analysis["origem"], "revisada": analysis["revisada"],
+                         "total_itens": self.uow.analysis_items.count_by_analysis(analysis_id)})
         self.uow.analyses.delete(analysis_id)
 
     # -- itens ---------------------------------------------------------------
@@ -348,10 +352,14 @@ class AnalysisService:
             self._touch(analysis_id)
         return presenters.analysis_item(self.uow.analysis_items.get(item_id))
 
-    def delete_item(self, analysis_id: int, item_id: int) -> None:
+    def delete_item(self, analysis_id: int, item_id: int, author: str | None = None) -> None:
         analysis = self._get(analysis_id)
         item = self._get_item(analysis_id, item_id)
         self._require_editable(analysis)
+        usage.record(self.uow, usage.DELETION, entidade="item_analise", entidade_id=item_id,
+                     projeto_id=analysis["projeto_id"], responsavel=author, detalhes={
+                         "analise_id": analysis_id, "tipo": item["tipo"], "origem": item["origem"],
+                         "editado": item["editado"]})
         self.uow.analysis_items.delete(item_id)
         if item["tipo"] == BUSINESS_REQUIREMENT and item["codigo"]:
             for other in self.uow.analysis_items.list_by_analysis(analysis_id):  # remove referências pendentes

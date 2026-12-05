@@ -8,7 +8,7 @@ from app.db.unit_of_work import UnitOfWork
 from app.domain import qus
 from app.domain.enums import StoryStatus
 from app.integrations.vector_store import build_where
-from app.services import presenters
+from app.services import presenters, usage
 from app.services.common import require_project
 
 
@@ -59,10 +59,17 @@ class ProjectService:
             self.uow.projects.update(project_id, {**changes, "atualizado_em": utc_now_iso()})
         return self.get(project_id)
 
-    def delete(self, project_id: int) -> None:
-        require_project(self.uow, project_id)
-        paths = [a["caminho_arquivo"] for a in self.uow.audios.list_by_project(project_id)]
-        paths += [d["caminho_arquivo"] for d in self.uow.documents.list_by_project(project_id)]
+    def delete(self, project_id: int, author: str | None = None) -> None:
+        project = require_project(self.uow, project_id)
+        audios = self.uow.audios.list_by_project(project_id)
+        documents = self.uow.documents.list_by_project(project_id)
+        paths = [a["caminho_arquivo"] for a in audios] + [d["caminho_arquivo"] for d in documents]
+        # eventos_uso não tem FK: este registro sobrevive à exclusão em cascata
+        usage.record(self.uow, usage.DELETION, entidade="projeto", entidade_id=project_id, projeto_id=project_id,
+                     usuario_id=project["usuario_id"], responsavel=author, detalhes={
+                         "total_audios": len(audios), "total_documentos": len(documents),
+                         "total_historias": len(self.uow.stories.list_by_project(project_id)),
+                         "total_propostas": len(self.uow.suggestions.list_by_project(project_id))})
         self.uow.projects.delete(project_id)  # cascade remove fontes, histórias, etc.
         self.container.vector_store.delete_where(build_where(project_id))
         for path in paths:

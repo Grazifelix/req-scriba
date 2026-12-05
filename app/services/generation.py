@@ -25,7 +25,6 @@ from app.domain.text import similarity
 from app.services import presenters
 from app.services.analysis import analysis_text, approved_analysis, functionality_codes, link_stories
 from app.domain.traceability import CRITERIA_ELEMENT, criteria_report, story_report
-from app.llm import prompts
 from app.services.candidates import (
     DUPLICATE_THRESHOLD, EXISTING_DUPLICATE_THRESHOLD, deduplicate, extract_batch_result, story_key,
 )
@@ -301,11 +300,10 @@ def run_generation(container: Container, job_id: str) -> None:
             "validacao": {"historias": story_validation, "criterios": criteria_validation},
             "criterios": {"falhas": criteria_failures}, "auditoria_evidencias": audit,
             "etapas": stages.stages, "duracao_total_s": stages.total_seconds(),
-            "versoes_prompt": prompts.prompt_versions(),
             "mensagem": None if created else "Nenhuma nova necessidade funcional foi identificada nas fontes.",
         }
         with container.uow() as uow:
-            JobService(uow).mark(job_id, JobStatus.COMPLETED, result=result)
+            JobService(uow, container.llm).mark(job_id, JobStatus.COMPLETED, result=result)
     except AppError as exc:
         details = {"detalhes": exc.details} if exc.details else {}
         _fail(container, job_id, exc.message, {**details, "etapas": stages.stages})
@@ -322,4 +320,4 @@ def _progress(container: Container, job_id: str, stages: list[dict]) -> None:
 
 def _fail(container: Container, job_id: str, message: str, result: dict | None) -> None:
     with container.uow() as uow:
-        JobService(uow).mark(job_id, JobStatus.ERROR, result=result or None, error=message)
+        JobService(uow, container.llm).mark(job_id, JobStatus.ERROR, result=result or None, error=message)

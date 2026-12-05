@@ -427,17 +427,16 @@ def run_criteria_generation(container: Container, job_id: str) -> None:
             raise AppError("Todas as gerações de critérios falharam.", {"falhas": failures})
         failures = [{**f, "historia_id": ids[f["historia"]]} for f in failures]
         with container.uow() as uow:
-            JobService(uow).mark(job_id, JobStatus.COMPLETED, result={
+            JobService(uow, container.llm).mark(job_id, JobStatus.COMPLETED, result={
                 "historias_atualizadas": updated, "total": len(updated), "propostas_criadas": proposals,
                 "ignoradas": skipped, "falhas": failures,
-                "versoes_prompt": prompts.prompt_versions(),
                 "mensagem": None if targets else "Nenhuma história elegível para gerar critérios.",
             })
     except AppError as exc:
         with container.uow() as uow:
-            JobService(uow).mark(job_id, JobStatus.ERROR, result={"detalhes": exc.details} if exc.details else None,
-                                 error=exc.message)
+            JobService(uow, container.llm).mark(
+                job_id, JobStatus.ERROR, result={"detalhes": exc.details} if exc.details else None, error=exc.message)
     except Exception as exc:  # noqa: BLE001 - registrado e convertido em status de erro
         logger.exception("Falha inesperada no job %s", job_id)
         with container.uow() as uow:
-            JobService(uow).mark(job_id, JobStatus.ERROR, error=f"Erro inesperado: {type(exc).__name__}")
+            JobService(uow, container.llm).mark(job_id, JobStatus.ERROR, error=f"Erro inesperado: {type(exc).__name__}")

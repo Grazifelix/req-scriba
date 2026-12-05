@@ -192,6 +192,10 @@ class SuggestionOut(OutputModel):
                     "alternativa_proposta, sinais_recuperacao; nas novas necessidades: id_temporario, "
                     "possiveis_duplicidades",
     )
+    conteudo_proposto_original: Optional[dict[str, Any]] = Field(
+        default=None, description="O que a IA propôs, preservado na primeira edição do analista; nulo se a proposta "
+                                  "nunca foi editada (o original é o próprio conteudo_proposto)",
+    )
 
 
 class SuggestionList(OutputModel):

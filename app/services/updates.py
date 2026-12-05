@@ -463,16 +463,16 @@ def _complete(container: Container, job_id: str, stages: StageLog, drafts: list[
     if message is None and not created:
         message = "Nenhum impacto ou nova necessidade identificado nas novas fontes."
     with container.uow() as uow:
-        JobService(uow).mark(job_id, JobStatus.COMPLETED, result={
+        JobService(uow, container.llm).mark(job_id, JobStatus.COMPLETED, result={
             "sugestoes_criadas": created, "total": len(created), "por_categoria": summary, **result,
             "etapas": stages.stages, "duracao_total_s": stages.total_seconds(),
-            "versoes_prompt": prompts.prompt_versions(), "mensagem": message,
+            "mensagem": message,
         })
 
 
 def _fail(container: Container, job_id: str, message: str, result: dict | None = None) -> None:
     with container.uow() as uow:
-        JobService(uow).mark(job_id, JobStatus.ERROR, result=result, error=message)
+        JobService(uow, container.llm).mark(job_id, JobStatus.ERROR, result=result, error=message)
 
 
 # -- decisão humana --------------------------------------------------------------
@@ -504,14 +504,16 @@ class UpdateService:
         return self._present(self._get(suggestion_id))
 
     def edit(self, suggestion_id: int, changes: dict[str, Any]) -> dict:
-        """US-15 CA01 (editar): altera o conteúdo proposto antes da decisão."""
+        """US-15 CA01 (editar): altera o conteúdo proposto antes da decisão. Na primeira edição, o que a IA
+        propôs é preservado em ``conteudo_proposto_original`` (as seguintes não mexem nele)."""
         suggestion = self._get(suggestion_id)
         self._require_pending(suggestion)
         proposal = suggestion["conteudo_proposto"]
         merged = {**proposal, **build_content({**proposal, **changes})}
-        self.uow.suggestions.update(suggestion_id, {
-            "conteudo_proposto": merged, "editada": 1, "atualizado_em": utc_now_iso()
-        })
+        values: dict[str, Any] = {"conteudo_proposto": merged, "editada": 1, "atualizado_em": utc_now_iso()}
+        if not suggestion["editada"] and suggestion.get("conteudo_proposto_original") is None:
+            values["conteudo_proposto_original"] = proposal
+        self.uow.suggestions.update(suggestion_id, values)
         return self.get(suggestion_id)
 
     def approve(self, suggestion_id: int, author: str, changes: dict[str, Any] | None = None,

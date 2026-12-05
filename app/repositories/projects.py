@@ -34,15 +34,15 @@ class ProjectRepository(BaseRepository):
         cur = self.conn.execute("UPDATE projetos SET usuario_id = ? WHERE usuario_id IS NULL", (user_id,))
         return cur.rowcount
 
-    def owner_of_resource(self, param: str, value: Any) -> tuple[bool, int | None]:
-        """Dono do projeto ao qual pertence o recurso identificado pelo parâmetro de rota ``param``.
+    def project_of_resource(self, param: str, value: Any) -> tuple[int | None, int | None]:
+        """Projeto e dono do projeto ao qual pertence o recurso identificado pelo parâmetro de rota ``param``.
 
-        Devolve ``(encontrado, usuario_id)``; ``encontrado`` é False quando o recurso não existe.
+        Devolve ``(projeto_id, usuario_id)``; ``projeto_id`` é None quando o recurso não existe.
         """
         row = self.conn.execute(
-            f"SELECT p.usuario_id FROM projetos p WHERE p.id = ({RESOURCE_PROJECT_QUERIES[param]})", (value,)
+            f"SELECT p.id, p.usuario_id FROM projetos p WHERE p.id = ({RESOURCE_PROJECT_QUERIES[param]})", (value,)
         ).fetchone()
-        return (row is not None, row[0] if row else None)
+        return (row[0], row[1]) if row else (None, None)
 
     def counts(self, project_id: int) -> dict[str, int]:
         row = self.conn.execute(

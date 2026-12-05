@@ -94,7 +94,7 @@ def run_source_analysis(container: Container, job_id: str) -> None:
                 uow, project_id, job_id, builder, params["audio_ids"], params["documento_ids"],
                 previous["fontes"] if previous else None,
             )
-            JobService(uow).mark(job_id, JobStatus.COMPLETED, result={
+            JobService(uow, container.llm).mark(job_id, JobStatus.COMPLETED, result={
                 "analise_id": analysis_id, "analise_anterior_id": previous["id"] if previous else None,
                 "lotes": len(batches), "modo": "chamada_unica" if len(batches) == 1 else "lotes",
                 "lotes_com_erro": failures, "contexto": context.summary() if context else None,
@@ -109,4 +109,5 @@ def run_source_analysis(container: Container, job_id: str) -> None:
 
 def _fail(container: Container, job_id: str, message: str, details: Any) -> None:
     with container.uow() as uow:
-        JobService(uow).mark(job_id, JobStatus.ERROR, result={"detalhes": details} if details else None, error=message)
+        JobService(uow, container.llm).mark(
+            job_id, JobStatus.ERROR, result={"detalhes": details} if details else None, error=message)

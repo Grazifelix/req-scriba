@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query, Response, status
 
-from app.api.deps import CurrentUser, get_container, get_uow, require_project_access
+from app.api.deps import CurrentUser, get_actor, get_container, get_uow, require_project_access
 from app.core.container import Container
 from app.db.unit_of_work import UnitOfWork
 from app.schemas.common import ERROR_RESPONSES
@@ -45,8 +45,8 @@ def update_project(projeto_id: int, body: ProjectUpdate, service: ProjectService
 
 @router.delete("/projetos/{projeto_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Excluir projeto",
                description="Remove o projeto e todos os dados associados (fontes, vetores, arquivos, histórias).")
-def delete_project(projeto_id: int, service: ProjectService = Depends(_service)):
-    service.delete(projeto_id)
+def delete_project(projeto_id: int, service: ProjectService = Depends(_service), actor: str = Depends(get_actor)):
+    service.delete(projeto_id, actor)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

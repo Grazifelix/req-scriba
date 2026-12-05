@@ -27,6 +27,7 @@ NEW_COLUMNS = (
     ("criterios_aceitacao", "validado_na_versao", "INTEGER"),
     ("criterios_aceitacao", "desatualizado_na_versao", "INTEGER"),
     ("criterios_aceitacao", "motivo_situacao", "TEXT"),
+    ("sugestoes_atualizacao", "conteudo_proposto_original", "TEXT"),
 )
 # CHECK de sugestoes_atualizacao.tipo: bancos anteriores ao Milestone 3 terminam em 'novo_requisito'), os do
 # Milestone 3 em 'nova_necessidade'); ambos passam à lista atual.

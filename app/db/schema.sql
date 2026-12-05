@@ -278,7 +278,9 @@ CREATE TABLE IF NOT EXISTS sugestoes_atualizacao (
     atualizado_em TEXT NOT NULL,
     versao_base INTEGER,
     detalhes TEXT NOT NULL DEFAULT '{}',
-    motivo_decisao TEXT
+    motivo_decisao TEXT,
+    -- O que a IA propôs, copiado na primeira edição do analista (NULL se nunca editada: o original é conteudo_proposto)
+    conteudo_proposto_original TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_sugestoes_projeto ON sugestoes_atualizacao(projeto_id, status);
 
@@ -328,3 +330,23 @@ CREATE TABLE IF NOT EXISTS jobs (
     atualizado_em TEXT NOT NULL,
     concluido_em TEXT
 );
+
+-- Registro de uso para o estudo de caso. Sem conteúdo: só ids, tipos, rotas, status e durações.
+-- Sem FK de propósito: o registro precisa sobreviver à exclusão do projeto ou das entidades.
+CREATE TABLE IF NOT EXISTS eventos_uso (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tipo TEXT NOT NULL,            -- 'requisicao' | 'historia_status' | 'exclusao'
+    usuario_id INTEGER,
+    responsavel TEXT,              -- mesmo valor de get_actor (o relatório anonimiza)
+    projeto_id INTEGER,
+    entidade TEXT,                 -- ex.: 'historia', 'documento', 'audio', 'analise', 'item_analise', 'projeto'
+    entidade_id TEXT,
+    metodo TEXT,                   -- só para 'requisicao'
+    rota TEXT,                     -- molde da rota, ex.: /api/v1/historias/{historia_id}/criterios/gerar
+    status_http INTEGER,
+    duracao_ms INTEGER,
+    detalhes TEXT NOT NULL DEFAULT '{}',   -- JSON sem conteúdo
+    criado_em TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_eventos_uso_projeto ON eventos_uso(projeto_id, criado_em);
+CREATE INDEX IF NOT EXISTS ix_eventos_uso_usuario ON eventos_uso(usuario_id, criado_em);

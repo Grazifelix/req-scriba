@@ -314,7 +314,7 @@ def run_batch_evaluation(container: Container, job_id: str) -> None:
     }
     with container.uow() as uow:
         if story_ids and not evaluated:
-            JobService(uow).mark(job_id, JobStatus.ERROR, result=result,
-                                 error="Nenhuma história pôde ser avaliada.")
+            JobService(uow, container.llm).mark(job_id, JobStatus.ERROR, result=result,
+                                                error="Nenhuma história pôde ser avaliada.")
         else:
-            JobService(uow).mark(job_id, JobStatus.COMPLETED, result=result)
+            JobService(uow, container.llm).mark(job_id, JobStatus.COMPLETED, result=result)

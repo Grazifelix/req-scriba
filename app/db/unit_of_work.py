@@ -20,6 +20,7 @@ from app.repositories.stories import (
     StoryRepository,
     VersionRepository,
 )
+from app.repositories.usage import UsageEventRepository
 from app.repositories.users import SessionRepository, UserRepository, VerificationCodeRepository
 from app.repositories.workflow import (
     EvaluationRepository,
@@ -54,6 +55,7 @@ class UnitOfWork:
         self.jobs = JobRepository(self.conn)
         self.analyses = AnalysisRepository(self.conn)
         self.analysis_items = AnalysisItemRepository(self.conn)
+        self.usage_events = UsageEventRepository(self.conn)
 
     def commit(self) -> None:
         self.conn.commit()
