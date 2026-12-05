@@ -51,10 +51,14 @@ Cada história contém:
   as fontes não deixarem claro quem usa, use null.
 - "funcionalidade": o que o usuário quer fazer, começando por verbo no infinitivo e em minúsculas, sem
   "quero" (ex.: "fazer pedidos pelo tablet da mesa").
-- "beneficio": por que ele quer isso, somente se as fontes ligarem a funcionalidade a um motivo ou a um
-  requisito de negócio; em minúsculas e sem "para". Quando a funcionalidade da ANALISE DO PROJETO trouxer
-  "benefício: …", use esse texto. Escreva sempre o TEXTO do benefício, nunca um código (RN1, FN1). Caso
-  contrário, use null.
+- "beneficio": por que ele quer isso: um requisito de negócio da ANALISE DO PROJETO sustentado pelas fontes,
+  somente se algum trecho ligar a funcionalidade a esse motivo; em minúsculas e sem "para". Os "requisitos
+  relacionados" de uma funcionalidade indicam qual requisito procurar, mas a ligação precisa estar num trecho.
+  O benefício é o motivo do PRÓPRIO perfil, escrito do ponto de vista dele: uma meta da empresa (retenção,
+  lucratividade, satisfação dos clientes) só é benefício de um perfil que tenha essa meta (ex.: gerente). Para
+  os demais, escreva o ganho que o trecho mostra para aquele perfil (ex.: o trecho fala em reduzir a espera
+  pelo pedido → "receber meu pedido mais rápido"). Se o trecho só trouxer a meta da empresa, use null.
+  Escreva sempre o TEXTO do benefício, nunca um código (RN1, FN1). Caso contrário, use null.
 - "fontes": os trechos que sustentam a história (pelo menos um). Para cada trecho:
   - "trecho_id": o rótulo exatamente como aparece entre colchetes nas fontes (ex.: "F2"). Códigos RN, FN e H
     nunca são fontes.
@@ -91,7 +95,7 @@ Olhando todas as histórias juntas, registre:
 - Tarefas e decisões do projeto: "finalizar o termo de abertura", "escolher as unidades do piloto",
   "definir em qual área será o teste".
 - Metas de negócio sozinhas: "reduzir a rotatividade", "melhorar a satisfação dos clientes" (entram como
-  benefício das funcionalidades que as atendem).
+  benefício das funcionalidades que as atendem, quando o perfil da história tem essa meta).
 - Ações de quem participa da reunião, em vez de ações de quem usa o sistema.
 - Regras de negócio, restrições e informações de contexto isoladas.
 Esses itens não viram histórias. Não descarte uma informação relevante sem registrá-la em

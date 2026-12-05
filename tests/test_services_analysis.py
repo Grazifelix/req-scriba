@@ -273,8 +273,9 @@ def test_generation_uses_approved_analysis_and_links_stories(container, project_
     project = prompt.split("ANALISE DO PROJETO:")[1].split("### TAREFA")[0]
     assert "Sistema: Sistema escolar de boletins" in project
     assert "- coordenador pedagógico — acompanha o desempenho" in project
-    # sem código RN no prompt de histórias: o benefício vem como texto junto da FN
-    assert "- FN1: (coordenador pedagógico) emitir o boletim — benefício: acompanhar o desempenho dos alunos" in project
+    # sem código RN no prompt de histórias: os RN relacionados vêm como texto junto da FN (pista, não benefício pronto)
+    assert ("- FN1: (coordenador pedagógico) emitir o boletim — requisitos relacionados: acompanhar o desempenho "
+            "dos alunos") in project
     assert "RN1" not in project and "- acompanhar o desempenho dos alunos" in project
     assert "Termos do domínio (use estes significados; não os redefina):\n- boletim — relatório bimestral de notas" in project
     assert "Fora de escopo (não gere histórias para estes itens):\n- aprovar o cronograma — tarefa do projeto" in project

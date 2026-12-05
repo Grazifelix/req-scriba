@@ -223,7 +223,8 @@ def story_generation_prompt(
     ) if context_text else ""
     analysis_rule = (
         "\nA ANALISE DO PROJETO acima foi revisada e aprovada pelo analista: trate-a como confirmada. Use os papéis "
-        "de usuário dela como perfil, os requisitos de negócio como benefício e os códigos FN em "
+        "de usuário dela como base para o perfil, os requisitos de negócio como base para o benefício (quando "
+        "as fontes ligarem) e os códigos FN em "
         "\"funcionalidade_ref\"; não gere histórias para os itens fora de escopo. A análise NÃO é fonte: toda "
         "história precisa de ao menos um rótulo das fontes acima.\n"
     ) if analysis_text else ""
@@ -356,7 +357,11 @@ EVAL_INDIVIDUAL_CRITERIA: dict[str, str] = {
     "conceptually_sound": """Conceitualmente sólida: a funcionalidade é o meio e o benefício é o motivo; o benefício não pode
   esconder outra funcionalidade.
   Incorreto: H1 "Como usuário, quero abrir o mapa interativo para visualizar a localização de pontos de referência." - funcionalidade "abrir o mapa", benefício "ver a localização dos estabelecimentos"
-  Correto: H1 "Como usuário, quero abrir o mapa interativo"; H2 "Como usuário, quero ver a localização de pontos de referência no mapa interativo.\"""",
+  Correto: H1 "Como usuário, quero abrir o mapa interativo"; H2 "Como usuário, quero ver a localização de pontos de referência no mapa interativo."
+  O benefício é o motivo do PRÓPRIO perfil, do ponto de vista dele: uma meta da empresa (retenção de
+  clientes, lucratividade) como benefício de outro perfil (ex.: cliente) é violação.
+  Incorreto: "Como cliente, quero ver o cardápio no tablet, para aumentar a retenção dos clientes."
+  Correto: "Como cliente, quero fazer o pedido pelo tablet, para receber meu pedido mais rápido.\"""",
     "problem_oriented": """Orientada ao problema: descreve a necessidade, não a solução técnica.
   Incorreto: "Como profissional de assistência, quero salvar um reembolso — adicionar botão de salvar no canto superior direito (nunca desabilitado)."
   Correto: "Como profissional de saúde, quero garantir o reembolso.\"""",

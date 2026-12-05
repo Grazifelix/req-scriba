@@ -14,6 +14,10 @@ Individuais (aplique a cada história ao escrevê-la):
    esconder outra funcionalidade.
    Incorreto: H1 "Como usuário, quero abrir o mapa interativo para visualizar a localização de pontos de referência." - funcionalidade "abrir o mapa", benefício "ver a localização dos estabelecimentos"
    Correto: H1 "Como usuário, quero abrir o mapa interativo"; H2 "Como usuário, quero ver a localização de pontos de referência no mapa interativo."
+   O benefício é o motivo do PRÓPRIO perfil, do ponto de vista dele: uma meta da empresa (retenção de
+   clientes, lucratividade) não é benefício de um cliente.
+   Incorreto: "Como cliente, quero ver o cardápio no tablet, para aumentar a retenção dos clientes."
+   Correto: "Como cliente, quero fazer o pedido pelo tablet, para receber meu pedido mais rápido."
 5. Orientada ao problema: descreve a necessidade, não a solução técnica.
    Incorreto: "Como profissional de assistência, quero salvar um reembolso — adicionar botão de salvar no canto superior direito (nunca desabilitado)."
    Correto: "Como profissional de saúde, quero garantir o reembolso."
