@@ -188,3 +188,29 @@ def test_job_without_model_attribute_records_none(container, project_id, audio_i
     response = client.post(f"{API}/projetos/{project_id}/historias/gerar", json={"audio_ids": [audio_id]})
     job = client.get(f"{API}/jobs/{response.json()['id']}").json()
     assert job["resultado"]["modelo"] is None and job["resultado"]["versoes_prompt"]["GERACAO_US_QUS"]
+
+
+# -- A4: aprovar e desaprovar ---------------------------------------------------------------------------------
+def test_approve_and_disapprove_record_status_history(client, container, project_id, user):
+    story_id = create_story(client, project_id)
+    client.post(f"{API}/historias/{story_id}/aprovar")
+    pending_suggestion(container, story_id, {"titulo": "Outro"})
+    pending_suggestion(container, story_id, {"titulo": "Mais um"})
+    client.post(f"{API}/historias/{story_id}/desaprovar")
+    approved, rejected = events(container, "historia_status")
+    assert (approved["entidade"], approved["entidade_id"], approved["projeto_id"]) == ("historia", str(story_id), project_id)
+    assert approved["responsavel"] == user["nome"]
+    assert approved["detalhes"] == {"de": "em_revisao", "para": "aprovada", "versao": 1, "propostas_canceladas": 0}
+    assert rejected["detalhes"] == {"de": "aprovada", "para": "desaprovada", "versao": 1, "propostas_canceladas": 2}
+
+
+def test_status_event_is_part_of_the_transaction(container, project_id):
+    with container.uow() as uow:
+        story_id = StoryService(uow).create_manual(project_id, {"funcionalidade": "emitir o boletim"}, "ana")["id"]
+    uow = container.uow()
+    try:
+        StoryService(uow).set_status(story_id, StoryStatus.APPROVED, "ana")
+        uow.rollback()
+    finally:
+        uow.close()
+    assert events(container, "historia_status") == []
