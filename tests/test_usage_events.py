@@ -1,0 +1,147 @@
+"""Registro de uso para o estudo de caso: eventos de requisição (middleware), status das HU, exclusões, modelo e
+versão do prompt nos jobs e proposta original da IA preservada na edição."""
+
+import json
+import sqlite3
+
+import pytest
+
+pytest.importorskip("fastapi")
+pytest.importorskip("httpx")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from app.api import usage as usage_api  # noqa: E402
+from app.core.time import utc_now_iso  # noqa: E402
+from app.db.database import Database  # noqa: E402
+from app.domain.enums import StoryStatus  # noqa: E402
+from app.main import create_app  # noqa: E402
+from app.services.analysis import AnalysisService  # noqa: E402
+from app.services.criteria import run_criteria_generation, start_criteria_generation  # noqa: E402
+from app.services.generation import run_generation, start_generation  # noqa: E402
+from app.services.projects import ProjectService  # noqa: E402
+from app.services.stories import StoryService  # noqa: E402
+from app.services.updates import UpdateService  # noqa: E402
+from app.services.versioning import snapshot  # noqa: E402
+from tests.conftest import PASSWORD, ensure_approved_analysis, upload_document  # noqa: E402
+from tests.test_db_migration import OLD_SUGGESTIONS_DDL, legacy_database  # noqa: E402
+
+API = "/api/v1"
+MARKER = "MARCADORSECRETO"
+
+
+@pytest.fixture
+def client(container, auth_headers):
+    with TestClient(create_app(container=container), raise_server_exceptions=False, headers=auth_headers) as test_client:
+        yield test_client
+
+
+def events(container, kind=None):
+    with container.uow() as uow:
+        rows = uow.conn.execute("SELECT * FROM eventos_uso ORDER BY id").fetchall()
+    result = [{**dict(r), "detalhes": json.loads(r["detalhes"])} for r in rows]
+    return [e for e in result if kind is None or e["tipo"] == kind]
+
+
+def create_story(client, project_id, **fields):
+    body = {"perfil": "coordenador pedagógico", "funcionalidade": "emitir o boletim da turma",
+            "beneficio": "acompanhar o desempenho", **fields}
+    response = client.post(f"{API}/projetos/{project_id}/historias", json=body)
+    assert response.status_code == 201, response.text
+    return response.json()["id"]
+
+
+def pending_suggestion(container, story_id, proposal_changes=None):
+    """Proposta pendente de complementação gravada direto no banco (o que o job de atualização faria)."""
+    with container.uow() as uow:
+        story = uow.stories.get(story_id)
+        current = snapshot(story)
+        proposal = {**current, **(proposal_changes or {})}
+        now = utc_now_iso()
+        return uow.suggestions.insert({
+            "projeto_id": story["projeto_id"], "historia_id": story_id, "tipo": "complementacao",
+            "justificativa": "j", "conteudo_atual": current, "conteudo_proposto": proposal, "evidencias": [],
+            "fontes": [], "status": "pendente", "editada": 0, "versao_base": story["versao_atual"],
+            "criado_em": now, "atualizado_em": now,
+        })
+
+
+# -- A2: middleware de requisições ----------------------------------------------------------------------------
+def test_successful_post_records_one_event_with_route_template(client, container, user):
+    response = client.post(f"{API}/projetos", json={"titulo": "Escola"})
+    project_id = response.json()["id"]
+    [event] = events(container)
+    assert event["tipo"] == "requisicao" and event["metodo"] == "POST"
+    assert event["rota"] == f"{API}/projetos" and event["status_http"] == 201
+    assert event["projeto_id"] == project_id  # id devolvido (a rota não tem projeto)
+    assert event["usuario_id"] == user["id"] and event["responsavel"] == user["nome"]
+    assert event["duracao_ms"] >= 0 and event["criado_em"]
+
+    client.post(f"{API}/projetos/{project_id}/historias", json={"funcionalidade": "emitir o boletim"})
+    last = events(container)[-1]
+    assert last["rota"] == f"{API}/projetos/{{projeto_id}}/historias"  # molde, nunca a URL com valores
+    assert (last["entidade"], last["entidade_id"], last["projeto_id"]) == ("projeto", str(project_id), project_id)
+
+
+def test_client_error_records_status_and_error_code(client, container, project_id):
+    response = client.post(f"{API}/historias/999999/avaliar")
+    assert response.status_code == 404
+    response = client.post(f"{API}/projetos/{project_id}/historias/gerar", json={"audio_ids": [], "documento_ids": []})
+    assert response.status_code == 422
+    missing, invalid = events(container)
+    assert (missing["status_http"], missing["detalhes"]["codigo"]) == (404, "nao_encontrado")
+    assert (missing["entidade"], missing["entidade_id"], missing["projeto_id"]) == ("historia", "999999", None)
+    assert (invalid["status_http"], invalid["detalhes"]["codigo"], invalid["projeto_id"]) == (422, "validacao", project_id)
+
+
+def test_unexpected_error_records_500(client, container):
+    def explode() -> None:
+        raise RuntimeError("falha inesperada")
+
+    client.app.add_api_route(f"{API}/falha-registro", explode, methods=["POST"])
+    assert client.post(f"{API}/falha-registro").status_code == 500
+    [event] = events(container)
+    assert (event["rota"], event["status_http"], event["detalhes"]["codigo"]) == (
+        f"{API}/falha-registro", 500, "erro_interno")
+
+
+def test_reads_and_auth_routes_are_not_recorded(client, container, project_id, user):
+    client.get(f"{API}/projetos")
+    client.get(f"{API}/projetos/{project_id}")
+    client.post(f"{API}/auth/login", json={"email": user["email"], "senha": PASSWORD})
+    client.post(f"{API}/auth/cadastro", json={"nome": "Bia", "email": "bia@exemplo.com", "senha": PASSWORD})
+    client.post(f"{API}/nao-existe")
+    assert events(container) == []
+
+
+def test_job_request_records_job_id(client, container, project_id, document_id):
+    response = client.post(f"{API}/projetos/{project_id}/analises/gerar", json={"documento_ids": [document_id]})
+    assert response.status_code == 202
+    event = events(container)[-1]
+    assert event["detalhes"] == {"job_id": response.json()["id"]}
+
+
+def test_failure_to_record_does_not_change_the_response(client, container, monkeypatch, caplog):
+    def broken(*args, **kwargs):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(usage_api.usage, "record", broken)
+    response = client.post(f"{API}/projetos", json={"titulo": "Escola"})
+    assert response.status_code == 201 and response.json()["titulo"] == "Escola"
+    assert events(container) == []
+    assert "Falha ao registrar o uso" in caplog.text
+
+
+def test_events_never_contain_content(client, container, project_id):
+    story_id = create_story(client, project_id, titulo=f"Titulo {MARKER}", funcionalidade=f"emitir {MARKER}")
+    client.patch(f"{API}/historias/{story_id}", json={"beneficio": f"ver {MARKER}"})
+    suggestion_id = pending_suggestion(container, story_id)
+    client.patch(f"{API}/sugestoes-atualizacao/{suggestion_id}", json={"titulo": f"Novo {MARKER}"})
+    client.post(f"{API}/sugestoes-atualizacao/{suggestion_id}/rejeitar", json={"motivo": f"motivo {MARKER}"})
+    document = client.post(f"{API}/projetos/{project_id}/documentos",
+                           files={"arquivo": (f"{MARKER}.txt", f"texto {MARKER}".encode(), "text/plain")})
+    client.delete(f"{API}/documentos/{document.json()['id']}")
+    client.post(f"{API}/historias/{story_id}/desaprovar")
+    with container.uow() as uow:
+        dump = json.dumps([dict(r) for r in uow.conn.execute("SELECT * FROM eventos_uso")], ensure_ascii=False)
+    assert len(events(container)) >= 7 and MARKER not in dump

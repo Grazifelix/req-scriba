@@ -8,6 +8,7 @@ from typing import Iterator
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from app.api.usage import remember_project, remember_user
 from app.core.container import Container
 from app.core.errors import AuthenticationError, NotFoundError
 from app.db.unit_of_work import UnitOfWork
@@ -70,6 +71,7 @@ def get_current_user(
     if not token:
         raise AuthenticationError(INVALID_SESSION)
     user, session = service.authenticate(token)
+    remember_user(request, user)
     return CurrentUser(user=user, session_id=session["id"])
 
 
@@ -89,8 +91,10 @@ def require_project_access(
     for param, value in request.path_params.items():
         if param not in RESOURCE_PROJECT_QUERIES:
             continue
-        found, owner = uow.projects.owner_of_resource(param, value)
-        if found and owner != current.id:
+        project_id, owner = uow.projects.project_of_resource(param, value)
+        if project_id is not None and owner != current.id:
             raise NotFoundError("Recurso não encontrado.", {"recurso": param.removesuffix("_id"), "id": value})
+        if project_id is not None:
+            remember_project(request, project_id)  # para o registro de uso (app/api/usage.py)
         break
     return current

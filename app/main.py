@@ -13,6 +13,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app import __version__
 from app.api.routers import analyses, auth, health, projects, sources, stories, workflow
+from app.api.usage import UsageMiddleware
 from app.core.config import Settings
 from app.core.container import Container, build_container
 from app.core.errors import AppError
@@ -108,6 +109,9 @@ def create_app(container: Container | None = None, settings: Settings | None = N
             return await call_next(request)
         except Exception as exc:
             return _internal_error(exc)
+
+    # Registro de uso (eventos_uso): por fora do anterior, para registrar também os 500 que ele monta.
+    app.add_middleware(UsageMiddleware, api_prefix=API_PREFIX)
 
     app.add_middleware(
         CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=False,
