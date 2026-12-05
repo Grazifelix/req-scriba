@@ -180,7 +180,8 @@ def test_completed_and_failed_jobs_record_model_and_prompt_versions(container, p
         failed = uow.jobs.get(job["id"])
     assert failed["status"] == "erro", failed
     assert failed["resultado"]["modelo"] == "modelo-teste"
-    assert failed["resultado"]["versoes_prompt"] == {"GERACAO_CRITERIOS_ACEITACAO": "1.1"}
+    # o SYSTEM ("geral") entra em toda chamada ao LLM, então todo job registra a versão dele
+    assert failed["resultado"]["versoes_prompt"] == {"geral": "5.1", "GERACAO_CRITERIOS_ACEITACAO": "1.1"}
 
 
 def test_job_without_model_attribute_records_none(container, project_id, audio_id, client):

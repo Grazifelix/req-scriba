@@ -33,8 +33,8 @@ MAX_BODY_BYTES = 64 * 1024  # só respostas pequenas são lidas (códigos de err
 
 # Rotas síncronas que chamam o LLM → prompts usados (chaves de ``prompts.prompt_versions``). Moldes sem o prefixo.
 LLM_ROUTE_PROMPTS: dict[tuple[str, str], tuple[str, ...]] = {
-    ("POST", "/historias/{historia_id}/criterios/gerar"): ("GERACAO_CRITERIOS_ACEITACAO",),
-    ("POST", "/historias/{historia_id}/auditoria-evidencias"): ("VALIDACAO_EVIDENCIAS",),
+    ("POST", "/historias/{historia_id}/criterios/gerar"): (CODE_PROMPTS, "GERACAO_CRITERIOS_ACEITACAO"),
+    ("POST", "/historias/{historia_id}/auditoria-evidencias"): (CODE_PROMPTS, "VALIDACAO_EVIDENCIAS"),
     ("POST", "/historias/{historia_id}/avaliar"): (CODE_PROMPTS, "AVALIACAO_QUS_CONJUNTO", "QUS_INDIVIDUAL"),
     ("POST", "/historias/{historia_id}/perguntas/gerar"): (CODE_PROMPTS,),
     # só a divisão da história chama o LLM (critérios de cada parte)
