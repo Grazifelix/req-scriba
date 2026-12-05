@@ -47,7 +47,11 @@ de clientes). As práticas abaixo são obrigatórias.
   registra um aviso no log ao iniciar nessa configuração.
 - O aviso não bloqueia o envio: a decisão de usar um provedor externo é de quem configura.
 - Chaves de API ficam só no ambiente/`.env`; não aparecem no `repr` de `Settings`, em logs nem em erros.
-- Excluir um projeto remove banco, vetores e arquivos associados.
+- Excluir um projeto remove banco, vetores e arquivos associados. Ficam só os eventos do registro de uso
+  (`eventos_uso`), que não têm conteúdo: ids, tipos, rotas, status, durações, contagens e versões.
+- O registro de uso nunca grava conteúdo (texto de HU, critério, trecho, transcrição, nome de arquivo ou motivo);
+  um teste procura um marcador do conteúdo dentro de `eventos_uso`. O relatório (`make relatorio`) anonimiza os
+  nomes e só inclui conteúdo com `--com-conteudo`.
 
 ## 6. Validação no cliente
 
