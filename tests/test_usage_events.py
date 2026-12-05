@@ -214,3 +214,56 @@ def test_status_event_is_part_of_the_transaction(container, project_id):
     finally:
         uow.close()
     assert events(container, "historia_status") == []
+
+
+# -- A5: exclusões --------------------------------------------------------------------------------------------
+def test_each_deletion_records_its_event(client, container, project_id, audio_id):
+    document_id = upload_document(container, project_id)
+    with container.uow() as uow:
+        analysis = AnalysisService(uow).create(project_id, {"sistema": "x", "itens": [
+            {"tipo": "usuario", "texto": "coordenador"}, {"tipo": "funcionalidade", "texto": "emitir boletim"}]}, "ana")
+    item_id = analysis["itens"][0]["id"]  # o usuário (primeiro na ordem dos tipos)
+    assert client.delete(f"{API}/analises/{analysis['id']}/itens/{item_id}").status_code == 204
+    assert client.delete(f"{API}/analises/{analysis['id']}").status_code == 204
+    assert client.delete(f"{API}/audios/{audio_id}").status_code == 204
+    assert client.delete(f"{API}/documentos/{document_id}").status_code == 204
+    item, analysis_event, audio, document = events(container, "exclusao")
+    assert item["entidade"] == "item_analise" and item["detalhes"] == {
+        "analise_id": analysis["id"], "tipo": "usuario", "origem": "manual", "editado": 0}
+    assert analysis_event["detalhes"] == {"origem": "manual", "revisada": 0, "total_itens": 1}
+    assert audio["entidade"] == "audio" and audio["detalhes"]["status"] == "concluido"
+    assert set(audio["detalhes"]) == {"status", "tamanho_bytes", "duracao_segundos", "historias_com_evidencia"}
+    assert document["entidade"] == "documento" and document["detalhes"]["historias_com_evidencia"] == 0
+    assert set(document["detalhes"]) == {"status", "tamanho_bytes", "total_paginas", "historias_com_evidencia"}
+    assert all(e["projeto_id"] == project_id and e["responsavel"] for e in (item, analysis_event, audio, document))
+
+
+def test_deleted_source_counts_stories_that_used_it_as_evidence(container, project_id, audio_id):
+    ensure_approved_analysis(container, project_id)
+    with container.uow() as uow:
+        job = start_generation(uow, project_id, [audio_id], [], "ana")
+    run_generation(container, job["id"])
+    from app.services.audios import AudioService
+    with container.uow() as uow:
+        AudioService(uow, container).delete(audio_id, "ana")
+    [event] = events(container, "exclusao")
+    assert event["detalhes"]["historias_com_evidencia"] >= 1
+
+
+def test_project_deletion_event_survives_the_cascade(client, container, project_id, audio_id):
+    create_story(client, project_id)
+    assert client.delete(f"{API}/projetos/{project_id}").status_code == 204
+    with container.uow() as uow:
+        assert uow.projects.get(project_id) is None
+    [deleted] = events(container, "exclusao")
+    assert (deleted["entidade"], deleted["projeto_id"]) == ("projeto", project_id)
+    assert deleted["detalhes"] == {"total_audios": 1, "total_documentos": 0, "total_historias": 1, "total_propostas": 0}
+    assert any(e["tipo"] == "requisicao" and e["metodo"] == "DELETE" and e["projeto_id"] == project_id
+               for e in events(container))
+
+
+def test_project_service_delete_without_author_still_records(container, project_id):
+    with container.uow() as uow:
+        ProjectService(uow, container).delete(project_id)
+    [event] = events(container, "exclusao")
+    assert event["responsavel"] is None and event["usuario_id"] is not None

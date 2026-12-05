@@ -123,6 +123,14 @@ class EvidenceRepository(BaseRepository):
     def list_by_chunk(self, chunk_id: int) -> list[dict[str, Any]]:
         return self._select("trecho_id = ?", (chunk_id,))
 
+    def count_stories_by_source(self, source_type: str, source_id: int) -> int:
+        """Quantas histórias usam trechos da fonte como evidência."""
+        row = self.conn.execute(
+            "SELECT COUNT(DISTINCT historia_id) FROM evidencias WHERE tipo_fonte = ? AND fonte_id = ?",
+            (source_type, source_id),
+        ).fetchone()
+        return int(row[0])
+
 
 class EvidenceAuditRepository(BaseRepository):
     table = "auditorias_evidencia"

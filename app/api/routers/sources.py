@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Query, Response, UploadFile, status
 from fastapi.responses import FileResponse
 
-from app.api.deps import get_container, get_uow, require_project_access
+from app.api.deps import get_actor, get_container, get_uow, require_project_access
 from app.core.container import Container
 from app.db.unit_of_work import UnitOfWork
 from app.integrations.storage import sanitize_filename
@@ -94,8 +94,8 @@ def update_segment(audio_id: int, segmento_id: int, body: SegmentUpdate, service
 @router.delete("/audios/{audio_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["Áudios"], summary="Excluir áudio",
                description="Remove o áudio, a transcrição e os trechos indexados. Se a transcrição estiver em "
                            "andamento, ela é interrompida no próximo segmento e o resultado é descartado.")
-def delete_audio(audio_id: int, service: AudioService = Depends(_audios)):
-    service.delete(audio_id)
+def delete_audio(audio_id: int, service: AudioService = Depends(_audios), actor: str = Depends(get_actor)):
+    service.delete(audio_id, actor)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -141,6 +141,7 @@ def retry_document(documento_id: int, background: BackgroundTasks, service: Docu
 
 @router.delete("/documentos/{documento_id}", status_code=status.HTTP_204_NO_CONTENT, tags=["Documentos"],
                summary="Excluir documento")
-def delete_document(documento_id: int, service: DocumentService = Depends(_documents)):
-    service.delete(documento_id)
+def delete_document(documento_id: int, service: DocumentService = Depends(_documents),
+                    actor: str = Depends(get_actor)):
+    service.delete(documento_id, actor)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -14,7 +14,7 @@ from app.domain.enums import SourceStatus, SourceType
 from app.domain.text import contains_normalized
 from app.integrations.storage import AUDIO_EXTENSIONS
 from app.integrations.transcriber import TranscriptionCancelled
-from app.services import presenters
+from app.services import presenters, usage
 from app.services.common import require_audio, require_project
 from app.services.indexing import index_audio, remove_source_chunks
 
@@ -102,8 +102,14 @@ class AudioService:
             raise NotFoundError("Arquivo de áudio não encontrado no armazenamento.")
         return path, audio["tipo_conteudo"] or "application/octet-stream", audio["nome_arquivo"]
 
-    def delete(self, audio_id: int) -> None:
+    def delete(self, audio_id: int, author: str | None = None) -> None:
         audio = require_audio(self.uow, audio_id)
+        usage.record(self.uow, usage.DELETION, entidade="audio", entidade_id=audio_id, projeto_id=audio["projeto_id"],
+                     responsavel=author, detalhes={
+                         "status": audio["status"], "tamanho_bytes": audio["tamanho_bytes"],
+                         "duracao_segundos": audio["duracao_segundos"],
+                         "historias_com_evidencia": self.uow.evidences.count_stories_by_source(
+                             SourceType.AUDIO.value, audio_id)})
         remove_source_chunks(self.uow, self.container, SourceType.AUDIO.value, audio_id)
         self.uow.audios.delete(audio_id)
         self.container.storage.remove(audio["caminho_arquivo"])

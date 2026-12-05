@@ -68,8 +68,8 @@ def update_analysis(analise_id: int, body: AnalysisUpdate, service: AnalysisServ
 
 @router.delete("/analises/{analise_id}", status_code=status.HTTP_204_NO_CONTENT, summary="Excluir análise",
                description="Remove a análise e seus itens. As histórias geradas não são afetadas.")
-def delete_analysis(analise_id: int, service: AnalysisService = Depends(_service)):
-    service.delete(analise_id)
+def delete_analysis(analise_id: int, service: AnalysisService = Depends(_service), actor: str = Depends(get_actor)):
+    service.delete(analise_id, actor)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -88,6 +88,7 @@ def update_item(analise_id: int, item_id: int, body: AnalysisItemUpdate, service
 @router.delete("/analises/{analise_id}/itens/{item_id}", status_code=status.HTTP_204_NO_CONTENT,
                summary="Excluir item da análise",
                description="Ao excluir um requisito de negócio, ele é removido das referências das funcionalidades.")
-def delete_item(analise_id: int, item_id: int, service: AnalysisService = Depends(_service)):
-    service.delete_item(analise_id, item_id)
+def delete_item(analise_id: int, item_id: int, service: AnalysisService = Depends(_service),
+                actor: str = Depends(get_actor)):
+    service.delete_item(analise_id, item_id, actor)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

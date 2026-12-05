@@ -12,7 +12,7 @@ from app.db.unit_of_work import UnitOfWork
 from app.domain.enums import SourceStatus, SourceType
 from app.integrations.extractors import extract_pages
 from app.integrations.storage import DOCUMENT_EXTENSIONS
-from app.services import presenters
+from app.services import presenters, usage
 from app.services.common import require_document, require_project
 from app.services.indexing import index_document, remove_source_chunks
 
@@ -68,8 +68,14 @@ class DocumentService:
         })
         return self.get(document_id)
 
-    def delete(self, document_id: int) -> None:
+    def delete(self, document_id: int, author: str | None = None) -> None:
         document = require_document(self.uow, document_id)
+        usage.record(self.uow, usage.DELETION, entidade="documento", entidade_id=document_id,
+                     projeto_id=document["projeto_id"], responsavel=author, detalhes={
+                         "status": document["status"], "tamanho_bytes": document["tamanho_bytes"],
+                         "total_paginas": document["total_paginas"],
+                         "historias_com_evidencia": self.uow.evidences.count_stories_by_source(
+                             SourceType.DOCUMENT.value, document_id)})
         remove_source_chunks(self.uow, self.container, SourceType.DOCUMENT.value, document_id)
         self.uow.documents.delete(document_id)
         self.container.storage.remove(document["caminho_arquivo"])
