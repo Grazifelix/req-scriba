@@ -59,7 +59,7 @@ class QuestionRepository(BaseRepository):
 
 class UpdateSuggestionRepository(BaseRepository):
     table = "sugestoes_atualizacao"
-    json_columns = ("conteudo_atual", "conteudo_proposto", "evidencias", "fontes", "detalhes")
+    json_columns = ("conteudo_atual", "conteudo_proposto", "evidencias", "fontes", "detalhes", "conteudo_proposto_original")
 
     def list_by_project(self, project_id: int, status: str | None = None, story_id: int | None = None
                         ) -> list[dict[str, Any]]:

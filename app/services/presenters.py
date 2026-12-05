@@ -268,6 +268,7 @@ def suggestion(sg: dict, s: dict | None, with_comparison: bool = True) -> dict:
     }
     if with_comparison:
         data["comparacao"] = comparison(sg["conteudo_atual"], sg["conteudo_proposto"])
+        data["conteudo_proposto_original"] = sg.get("conteudo_proposto_original")
     return data
 
 

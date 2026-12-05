@@ -262,6 +262,65 @@ def test_project_deletion_event_survives_the_cascade(client, container, project_
                for e in events(container))
 
 
+# -- A6: proposta original da IA -------------------------------------------------------------------------------
+def original_and_current(container, suggestion_id):
+    with container.uow() as uow:
+        row = uow.suggestions.get(suggestion_id)
+    return row["conteudo_proposto_original"], row["conteudo_proposto"]
+
+
+def test_editing_twice_keeps_the_ai_proposal(container, project_id):
+    with container.uow() as uow:
+        story_id = StoryService(uow).create_manual(project_id, {"funcionalidade": "emitir o boletim"}, "ana")["id"]
+    suggestion_id = pending_suggestion(container, story_id, {"titulo": "Proposta da IA"})
+    with container.uow() as uow:
+        UpdateService(uow).edit(suggestion_id, {"titulo": "Primeiro ajuste"})
+        UpdateService(uow).edit(suggestion_id, {"titulo": "Segundo ajuste"})
+        detail = UpdateService(uow).approve(suggestion_id, "ana")
+    original, current = original_and_current(container, suggestion_id)
+    assert original["titulo"] == "Proposta da IA" and current["titulo"] == "Segundo ajuste"
+    assert detail["conteudo_proposto_original"]["titulo"] == "Proposta da IA"
+
+
+def test_approving_with_changes_keeps_the_original(container, project_id):
+    with container.uow() as uow:
+        story_id = StoryService(uow).create_manual(project_id, {"funcionalidade": "emitir o boletim"}, "ana")["id"]
+    suggestion_id = pending_suggestion(container, story_id, {"titulo": "Proposta da IA"})
+    with container.uow() as uow:
+        UpdateService(uow).approve(suggestion_id, "ana", {"titulo": "Ajuste final"})
+    original, current = original_and_current(container, suggestion_id)
+    assert original["titulo"] == "Proposta da IA" and current["titulo"] == "Ajuste final"
+
+
+def test_unedited_proposal_has_no_original(container, project_id):
+    with container.uow() as uow:
+        story_id = StoryService(uow).create_manual(project_id, {"funcionalidade": "emitir o boletim"}, "ana")["id"]
+    suggestion_id = pending_suggestion(container, story_id, {"titulo": "Proposta da IA"})
+    with container.uow() as uow:
+        detail = UpdateService(uow).approve(suggestion_id, "ana")
+    assert original_and_current(container, suggestion_id)[0] is None
+    assert detail["conteudo_proposto_original"] is None
+
+
+def test_old_database_gains_original_proposal_column_and_usage_table(tmp_path):
+    path = tmp_path / "antigo.db"
+    legacy_database(path)
+    conn = sqlite3.connect(path)
+    conn.executescript("DROP TABLE eventos_uso;" + OLD_SUGGESTIONS_DDL)  # tabela de sugestões sem a coluna nova
+    conn.close()
+    database = Database(path)
+    database.initialize()
+    database.initialize()  # idempotente
+    conn = database.connect()
+    try:
+        assert "conteudo_proposto_original" in {r[1] for r in conn.execute("PRAGMA table_info(sugestoes_atualizacao)")}
+        rows = conn.execute("SELECT justificativa, conteudo_proposto_original FROM sugestoes_atualizacao").fetchall()
+        assert [tuple(r) for r in rows] == [("antiga", None)]  # dados preservados
+        assert conn.execute("SELECT name FROM sqlite_master WHERE name = 'eventos_uso'").fetchone()
+    finally:
+        conn.close()
+
+
 def test_project_service_delete_without_author_still_records(container, project_id):
     with container.uow() as uow:
         ProjectService(uow, container).delete(project_id)

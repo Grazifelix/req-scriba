@@ -278,7 +278,9 @@ CREATE TABLE IF NOT EXISTS sugestoes_atualizacao (
     atualizado_em TEXT NOT NULL,
     versao_base INTEGER,
     detalhes TEXT NOT NULL DEFAULT '{}',
-    motivo_decisao TEXT
+    motivo_decisao TEXT,
+    -- O que a IA propôs, copiado na primeira edição do analista (NULL se nunca editada: o original é conteudo_proposto)
+    conteudo_proposto_original TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_sugestoes_projeto ON sugestoes_atualizacao(projeto_id, status);
 
